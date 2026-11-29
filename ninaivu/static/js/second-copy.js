@@ -425,6 +425,7 @@ export class SecondCopy {
             : i18n.t('Check finished {when}: all {checked} files read back intact.', { when: at, checked: count(last.checked) });
         case 'nothing': return i18n.t('Nothing is on the copy yet to check. Press Copy now first.');
         case 'stopped': return i18n.t('Check stopped {when} after {checked} files. It carries on from there next time.', { when: at, checked: count(last.checked) });
+        case 'slice': return i18n.t('Checked {checked} of {total} files {when}; the rest is read over the coming days.', { when: at, checked: count(last.checked), total: count(last.to_check) });
         case 'set_aside': return i18n.t('Check paused {when} after {checked} files for the copy that was due; it carries on after it.', { when: at, checked: count(last.checked) });
         default: return { text: i18n.t('Check stopped {when} with a problem; see above.', { when: at }), tone: 'warn' };
       }

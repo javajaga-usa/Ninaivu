@@ -81,7 +81,7 @@ them; *runtime* ones say how this start was made and are never saved.
 | `mirror_enabled` | `False` |  | household | Keep a second, plain copy of the library in a folder on another disk (ninaivu/storage/mirror.py). |
 | `mirror_dir` |  |  | household | The folder the second copy is kept in: on another disk, never inside the library or the state folder. |
 | `mirror_every_hours` | `24` |  | household | How often Ninaivu brings the second copy up to date by itself, in hours (0: only when asked). An unplugged disk is caught up when it returns. |
-| `mirror_verify_days` | `30` |  | household | Read the whole second copy back and compare every fingerprint this often, in days. 0 is only when asked. |
+| `mirror_verify_days` | `30` |  | household | Read the whole second copy back and compare every fingerprint this often, in days, a share of it each day (storage/mirror.py). 0 is only when asked. |
 | `offsite_enabled` | `False` |  | household | An encrypted copy somewhere else — any S3-compatible service, or a folder on a share or somebody else's disk (ninaivu/cloud/offsite.py). The secret key is kept apart, owner-only, in the state folder. |
 | `offsite_kind` | `'folder'` |  | household | folder or s3. |
 | `offsite_folder` |  |  | household | The folder, for folder: a mounted share or another house's disk. |

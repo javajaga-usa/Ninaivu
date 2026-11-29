@@ -60,7 +60,11 @@ on every run.
 **The copy is checked, and can be brought back.** Once a month (by default)
 every file on it is read again and its fingerprint compared with the one
 taken as it was written; one that no longer matches — a disk going bad in a
-drawer — is copied again, the bad one set aside beside it. And when the
+drawer — is copied again, the bad one set aside beside it. Left to itself
+the reading is spread over the month, a share of it each day, since a whole
+disk read back over a share takes the best part of a day; each day's share
+starts with a quick look, by folder listing, that every file is still there
+at its size. **Check now** still reads the whole copy at once. And when the
 library loses files, **Restore from this disk** puts back whatever is on the
 copy and no longer in the library, each checked against its fingerprint first
 and never over a file that is there.
@@ -119,6 +123,21 @@ RETRY_AFTER = 60 * 60.0
 
 #: Files checked between saving where a check of the copy has got to.
 VERIFY_SAVE_EVERY = 100
+
+#: Between one day's share of the check and the next, in seconds: a little
+#: under a day, so it keeps to the evening the copy runs rather than
+#: drifting later each day by however long the last one took.
+SLICE_EVERY = 20 * 3600.0
+
+#: The least one day's share reads, in bytes, so a small copy is checked in
+#: one go rather than a sliver a day.
+SLICE_LEAST = 1024 ** 3
+
+#: Times a file that would not read is tried, and the wait between, in
+#: seconds. A share that drops comes back within the minute (macOS took 61
+#: seconds once), and a file read while it was away is not a bad file.
+READ_TRIES = 3
+READ_RETRY_WAIT = 20.0
 
 #: ``mirror_copies.origin`` of a file Ninaivu wrote itself, and of one that was
 #: on the disk already with the same bytes and is taken as the copy. Only the
@@ -268,6 +287,10 @@ class _Stop(Exception):
 
 class _Yield(Exception):
     """A check of the copy making way for the copy itself."""
+
+
+class _Slice(Exception):
+    """A day's share of the check read; the rest is left for the days after."""
 
 
 class _TooLarge(Exception):
@@ -429,7 +452,8 @@ class Mirror:
     def _forget_the_copy(self, conn: sqlite3.Connection) -> None:
         """What the record said about a copy that is no longer the one."""
         for key in ("layout", "flat_root", "looked_over", "last_verified", "verify_bad",
-                    "verify_missing", "verify_checked", "verify_cursor", "last_finished"):
+                    "verify_missing", "verify_checked", "verify_cursor", "verify_began",
+                    "verify_slice_at", "verify_swept", "last_finished"):
             self._set_meta(conn, key, "")
         self._flat_root = None
 
@@ -705,7 +729,8 @@ class Mirror:
             return
         for table in ("mirror_copies", "mirror_moves", "mirror_found"):
             conn.execute(f"DELETE FROM {table}")            # noqa: S608 - fixed names
-        for key in ("copy_id", "afresh", "place_mount", "place_fs", "verify_cursor"):
+        for key in ("copy_id", "afresh", "place_mount", "place_fs", "verify_cursor",
+                    "verify_slice_at", "verify_swept"):
             self._set_meta(conn, key, "")
         # What was said of the old folder (checked, copied, laid out so) is
         # not true of this one: "every file matched" was shown for a folder
@@ -751,9 +776,10 @@ class Mirror:
     def start(self) -> dict[str, Any]:
         return self._begin(self._run, "copying", "Looking for what has not been copied yet…")
 
-    def verify(self) -> dict[str, Any]:
-        """Read every file on the copy again and compare its fingerprint."""
-        return self._begin(self._verify, "checking", "Reading the copy back…")
+    def verify(self, daily: bool = False) -> dict[str, Any]:
+        """Read every file on the copy again and compare its fingerprint;
+        with *daily* (the keeper), only today's share of it."""
+        return self._begin(lambda: self._verify(daily), "checking", "Reading the copy back…")
 
     def restore(self, folder: str = "") -> dict[str, Any]:
         """Put back what is on the copy and no longer in the library."""
@@ -827,7 +853,7 @@ class Mirror:
         if self.due():
             self.start()
         elif self.verify_due():
-            self.verify()
+            self.verify(daily=True)
 
     def due(self) -> bool:
         """Whether a copy is owed now. Cheap enough to ask after every scan:
@@ -872,10 +898,16 @@ class Mirror:
         conn = self._db()
         if not conn.execute("SELECT 1 FROM mirror_copies LIMIT 1").fetchone():
             return False
+        now = self._clock()
         if self._meta(conn, "verify_cursor"):
-            return True                     # one that stopped part-way carries on
-        last = float(self._meta(conn, "last_verified", "0") or 0)
-        return self._clock() - last >= self.verify_every
+            # One part-way carries on: straight away after a stop or the copy,
+            # and a day after the last day's share was read.
+            return now - float(self._meta(conn, "verify_slice_at", "0") or 0) >= SLICE_EVERY
+        # A month from when the last check began, not ended: one spread over
+        # the month ends a month after it began.
+        began = float(self._meta(conn, "verify_began", "0") or 0) \
+            or float(self._meta(conn, "last_verified", "0") or 0)
+        return now - began >= self.verify_every
 
     def _update(self, **fields: Any) -> None:
         with self._lock:
@@ -1024,8 +1056,10 @@ class Mirror:
                                  (root, rel)).fetchone()
         return self._on_disk(target, root, rel, row[0] if row else "")
 
-    def _verify(self) -> None:
-        """Every recorded file read back and its fingerprint compared.
+    def _verify(self, daily: bool = False) -> None:
+        """Every recorded file read back and its fingerprint compared; with
+        *daily*, a quick look over the whole copy and then today's share of
+        the reading (see SLICE_EVERY), the rest left for the days after.
 
         One that no longer matches, or is gone, loses its record, so the next
         run copies it again — the bad one set aside beside it, never removed.
@@ -1044,28 +1078,51 @@ class Mirror:
             assert target is not None
             self._know_the_disk(conn, target)
             self._follow_moves(conn)
+            now = self._clock()
             # Carried on from where the last check stopped, with what it had
             # found so far: a whole disk read back takes many hours, and one
             # stopped (or set aside for the nightly copy) used to start again
             # from the first file. Kept in mirror_meta, beside the schedule.
-            sql = ("SELECT root, rel_path, sha256, stored_as, origin FROM mirror_copies "
-                   "WHERE sha256 != '' AND size >= 0")
-            args: list[Any] = []
             try:
                 cursor = json.loads(self._meta(conn, "verify_cursor") or "null")
             except ValueError:
                 cursor = None
-            if isinstance(cursor, dict) and cursor.get("root") is not None \
-                    and conn.execute("SELECT 1 FROM mirror_copies LIMIT 1").fetchone():
-                sql += " AND (root > ? OR (root = ? AND rel_path > ?))"
-                args = [cursor["root"], cursor["root"], str(cursor.get("rel") or "")]
+            carried = isinstance(cursor, dict) and cursor.get("root") is not None \
+                and conn.execute("SELECT 1 FROM mirror_copies LIMIT 1").fetchone() is not None
+            if carried:
                 bad = int(cursor.get("bad") or 0)
                 missing = int(cursor.get("missing") or 0)
                 checked = int(cursor.get("checked") or 0)
+            began = float(self._meta(conn, "verify_began", "0") or 0)
+            if not carried or not began:
+                began = now
+                self._set_meta(conn, "verify_began", began)
+            if daily and now - float(self._meta(conn, "verify_swept", "0") or 0) >= SLICE_EVERY:
+                self._update(message="Looking the copy over…")
+                gone_bad, gone = self._sweep(conn, target)
+                bad, missing = bad + gone_bad, missing + gone
+                self._set_meta(conn, "verify_swept", self._clock())
+            sql = ("SELECT root, rel_path, size, sha256, stored_as, origin FROM mirror_copies "
+                   "WHERE sha256 != '' AND size >= 0")
+            args: list[Any] = []
+            if carried:
+                sql += " AND (root > ? OR (root = ? AND rel_path > ?))"
+                args = [cursor["root"], cursor["root"], str(cursor.get("rel") or "")]
             rows = conn.execute(sql + " ORDER BY root, rel_path", args).fetchall()
-            self._update(checked=checked, to_check=checked + len(rows))
+            self._update(checked=checked, to_check=checked + len(rows),
+                         message="Reading the copy back…")
+            # Today's share: what is left, over the days left of the month,
+            # so a day missed is made up rather than the month running over.
+            budget = None
+            if daily:
+                left = sum(int(r["size"] or 0) for r in rows)
+                days = max(1, -(-(began + self.verify_every - now) // 86400))
+                budget = max(SLICE_LEAST, left / days)
+            read = 0
             for row in rows:
                 self._pause_for_the_household()
+                if budget is not None and read >= budget:
+                    raise _Slice()
                 if where is not None and checked % VERIFY_SAVE_EVERY == 0:
                     self._save_verify_cursor(conn, where, bad, missing, checked)
                     if self._copy_owed(conn):
@@ -1075,7 +1132,7 @@ class Mirror:
                 path = self._on_disk(target, row["root"], row["rel_path"], row["stored_as"])
                 self._update(current=row["rel_path"])
                 try:
-                    same = sha256_file(path) == row["sha256"]
+                    same = self._read_back(path) == row["sha256"]
                 except FileNotFoundError:
                     if not (target / MARKER).is_file():
                         # The whole copy went, not this file: a check that
@@ -1084,29 +1141,27 @@ class Mirror:
                             from None
                     missing += 1
                     same = False
-                except OSError:
-                    same = False
+                except OSError as exc:
+                    if not (target / MARKER).is_file():
+                        # A share that dropped while it was read, and stayed
+                        # away: stopped here, and this file read again when
+                        # the check carries on, not counted as bad.
+                        raise OSError("the disk the second copy is on is no longer there") \
+                            from exc
+                    same = False            # unreadable on a disk that is there
                 if not same:
                     bad += 0 if not path.exists() else 1
-                    if row["origin"] == FOUND:
-                        # Not Ninaivu's file: changed or moved by whoever put
-                        # it there. Copied again beside it, never over it.
-                        conn.execute("DELETE FROM mirror_copies WHERE root=? AND rel_path=?",
-                                     (row["root"], row["rel_path"]))
-                    else:
-                        # Ninaivu's own: kept as owed (a size no file has), so
-                        # the next run knows the one there is its own, sets it
-                        # aside and writes the good one in its place.
-                        conn.execute("UPDATE mirror_copies SET size=-1 WHERE root=? AND rel_path=?",
-                                     (row["root"], row["rel_path"]))
+                    self._owe_again(conn, row)
                     conn.commit()
                 checked += 1
+                read += int(row["size"] or 0)
                 where = (row["root"], row["rel_path"])
                 self._bump_copied()
                 self._update(checked=checked)
             finished = True
             self._set_meta(conn, "verify_cursor", "")
             self._set_meta(conn, "last_verified", self._clock())
+            self._set_meta(conn, "verify_slice_at", self._clock())
             self._set_meta(conn, "verify_bad", bad)
             self._set_meta(conn, "verify_missing", missing)
             self._set_meta(conn, "verify_checked", checked)
@@ -1118,6 +1173,12 @@ class Mirror:
             message = f"Checked {checked:,} files on the second copy."
             message += (f" {bad:,} no longer matched and {missing:,} were missing; they are copied "
                         f"again on the next run." if bad or missing else " Every one read back intact.")
+        except _Slice:
+            if conn is not None:
+                self._set_meta(conn, "verify_slice_at", self._clock())
+            last["outcome"] = "slice"
+            message = (f"Checked {checked:,} of {self._state['to_check']:,} files so far; the "
+                       "rest is read over the coming days.")
         except _Yield:
             yielded = True
             last["outcome"] = "set_aside"
@@ -1138,13 +1199,88 @@ class Mirror:
                     self._save_verify_cursor(conn, where, bad, missing, checked)
                 except sqlite3.Error:
                     pass
-            last.update(checked=checked, bad=bad, missing=missing, finished=self._clock())
+            last.update(checked=checked, bad=bad, missing=missing, finished=self._clock(),
+                        to_check=self._state.get("to_check", 0))
             self._update(running=False, current="", waiting="", message=message, job="",
                          last=last)
             if message:
                 log.info("second copy: %s", message)
             if yielded:
                 self.look_now()
+
+    def _read_back(self, path: Path) -> str:
+        """The fingerprint of *path* on the copy, tried again while a share
+        that dropped comes back (READ_TRIES)."""
+        for attempt in range(READ_TRIES):
+            try:
+                return sha256_file(path)
+            except FileNotFoundError:
+                raise
+            except OSError:
+                if attempt + 1 == READ_TRIES:
+                    raise
+                log.info("could not read %s on the second copy; trying again", path.name)
+                if self._stop.wait(READ_RETRY_WAIT):
+                    raise _Stop() from None
+        raise AssertionError("unreachable")
+
+    def _owe_again(self, conn: sqlite3.Connection, row) -> None:
+        """A file on the copy found bad or gone: copied again on the next run."""
+        if row["origin"] == FOUND:
+            # Not Ninaivu's file: changed or moved by whoever put it there.
+            # Copied again beside it, never over it.
+            conn.execute("DELETE FROM mirror_copies WHERE root=? AND rel_path=?",
+                         (row["root"], row["rel_path"]))
+        else:
+            # Ninaivu's own: kept as owed (a size no file has), so the next
+            # run knows the one there is its own, sets it aside and writes
+            # the good one in its place.
+            conn.execute("UPDATE mirror_copies SET size=-1 WHERE root=? AND rel_path=?",
+                         (row["root"], row["rel_path"]))
+
+    def _sweep(self, conn: sqlite3.Connection, target: Path) -> tuple[int, int]:
+        """Every recorded file looked for on the copy, by its folder's
+        listing: there, at the size it was written. One listing a folder,
+        so minutes over a share where reading the bytes back takes hours.
+        What is gone or the wrong size is owed again. (bad, missing)."""
+        rows = conn.execute("SELECT root, rel_path, size, stored_as, origin FROM mirror_copies "
+                            "WHERE size >= 0").fetchall()
+        folders: dict[Path, list[tuple[Any, Path]]] = {}
+        for row in rows:
+            path = self._on_disk(target, row["root"], row["rel_path"], row["stored_as"])
+            folders.setdefault(path.parent, []).append((row, path))
+        bad = missing = 0
+        for n, (folder, held) in enumerate(folders.items()):
+            if n % LOOK_PAUSE_EVERY == 0:
+                self._pause_for_the_household()
+            try:
+                with os.scandir(folder) as entries:
+                    sizes = {unicodedata.normalize("NFC", e.name): e.stat(follow_symlinks=False)
+                             .st_size for e in entries if e.is_file(follow_symlinks=False)}
+            except FileNotFoundError:
+                sizes = {}
+            except OSError:
+                continue                    # not readable now: the reading gets to it
+            for row, path in held:
+                size = sizes.get(unicodedata.normalize("NFC", path.name))
+                if size is None:
+                    try:
+                        size = path.stat().st_size     # a name the listing spells otherwise
+                    except FileNotFoundError:
+                        size = None
+                    except OSError:
+                        continue
+                if size == int(row["size"] or 0):
+                    continue
+                if not (target / MARKER).is_file():
+                    raise OSError("the disk the second copy is on is no longer there")
+                if size is None:
+                    missing += 1
+                else:
+                    bad += 1
+                self._owe_again(conn, row)
+            conn.commit()
+        return bad, missing
 
     def _save_verify_cursor(self, conn, where: tuple[str, str], bad: int, missing: int,
                             checked: int) -> None:

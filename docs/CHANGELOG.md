@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The second copy's monthly check no longer takes a whole day.** Reading a 1.9 TB copy back over a share from a router took the best part of a day, all on one day. Left to itself, the check now reads a share of the copy each day, sized so the whole copy is still read within the month (`mirror_verify_days`), and a day missed is made up on the days left. Each day's share starts with a quick look, one folder listing at a time, that every file is still there at the size it was written, so a file gone or cut short is found the same day, in minutes. **Check now** still reads the whole copy at once.
+- **A file that could not be read while a share dropped is no longer called bad.** It was counted as no longer matching and copied again. Now it is tried again after 20 seconds, up to three times, and if the copy's disk is still away the check stops there and carries on from that file later. A file that will not read on a disk that is there is still copied again. `tests/test_second_copy_daily_check.py` keeps both.
+
 ## 5.3.1 — 27 November 2026
 
 - **Mugil says how each copy stands at a glance.** The second copy, the originals sent to the Secondary and the Secondary's update each have one status card: a word and a colour first (Up to date, Copying, Checking, Sending, Behind, Waiting, Needs you), then what it means, a bar for how far it has got, and the rest one fact to a line, where before every sentence ran together in one paragraph. Each now says when it runs again by itself.
