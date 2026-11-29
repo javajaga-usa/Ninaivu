@@ -23,6 +23,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
+from .. import runtime
 from ..storage import db
 from . import facematch
 from ..models.faces import engine as faces_mod
@@ -112,7 +113,8 @@ class FaceIndexer:
 
     def __init__(self, cfg: Any, engine: faces_mod.FaceEngine | None = None) -> None:
         self.cfg = cfg
-        self.engine = engine or faces_mod.FaceEngine(cfg.state_dir, model=face_model(cfg))
+        self.engine = engine or faces_mod.FaceEngine(cfg.state_dir, model=face_model(cfg),
+                                                     device=runtime.image_device(cfg))
         self.crops_dir = Path(cfg.state_dir) / "faces"
 
     def is_current(self) -> bool:
@@ -182,7 +184,8 @@ class FaceIndexer:
                 # for nothing, as it always has.
                 chosen = getattr(self.engine, "model", "sface")
                 spare = {"model": chosen} if chosen != "sface" else {}
-                engine = own.engine = faces_mod.FaceEngine(self.engine.state_dir, **spare)
+                engine = own.engine = faces_mod.FaceEngine(
+                    self.engine.state_dir, device=getattr(self.engine, "device", None), **spare)
                 if not engine.available:
                     engine = own.engine = self.engine
             return engine
