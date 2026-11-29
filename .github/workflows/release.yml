@@ -96,7 +96,7 @@ jobs:
     # names a runner at home (tests.yml says why). Windows and Linux x64 stay
     # on GitHub's: the Mac mini can run neither.
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 100
+    timeout-minutes: 150
     permissions:
       contents: read
       actions: read
@@ -193,8 +193,9 @@ jobs:
             echo "::error::could not read the latest release of $publish_to (HTTP $code)"; exit 1
           fi
 
-          # The tests, on this commit. Waited for while they run, up to 90 minutes.
-          for attempt in $(seq 1 90); do
+          # The tests, on this commit. Waited for while they run, up to 140
+          # minutes: the Apple silicon job may take 130 (tests.yml).
+          for attempt in $(seq 1 140); do
             code=$(api "actions/workflows/tests.yml/runs?head_sha=$SHA&per_page=100")
             [ "$code" = 200 ] || { echo "::error::could not read the test runs (HTTP $code)"; exit 1; }
             # Only runs of this very commit (a push, or Run workflow on main):

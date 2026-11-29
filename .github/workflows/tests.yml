@@ -236,8 +236,10 @@ jobs:
     # as it does on the household's Mac mini when that runs it.
     runs-on: ${{ vars.MAC_RUNNER || 'macos-15' }}
     # About 40 minutes on macos-14; the macos-15 runners took 57 to reach
-    # 94% on their first run.
-    timeout-minutes: 90
+    # 94% on their first run. By late November 2026 they took 72 to 86
+    # minutes, and on 29 Nov one was cancelled at 90 with 80% done, which
+    # stopped the 5.3.2 release. The limit is for a hang, not a slow runner.
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The macOS 15 runners cannot resolve their own host name: every
