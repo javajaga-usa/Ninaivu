@@ -7,18 +7,22 @@
  * and serves it; or against any family app with NINAIVU_HOME, NINAIVU_USER and
  * NINAIVU_PASS set the way the browser tests read them.
  *
- *   node tools/bench_scroll.mjs [--profiles desktop,phone] [--runs 1]
+ *   node tools/bench_scroll.mjs [--profiles desktop,wifi,phone] [--runs 1]
  *                               [--rtt 300] [--down 2000] [--up 750] [--seconds 4]
+ *                               [--coast 500]
  *
- * Two profiles:
+ * Three profiles:
  *   desktop  1440x900 at 2x, straight to the server (the home network)
+ *   wifi     the phone below at home: 20 ms round trip, 50 Mbit/s
  *   phone    390x844 at 3x, touch, CPU slowed 4x, over a slow link
  *            (tests/slow_link.mjs: --rtt ms round trip, --down/--up kbit/s,
  *            the family in India reaching the Mac mini over Tailscale)
  *
  * In each: a scroll at a reading pace, a flick and a fling, each into a stretch
- * of the library not seen before, and a jump far away (the date rail let go)
- * timed until the screen has no empty tile and until it has every photograph.
+ * of the library not seen before; a fling let go, slowing to a stop the way a
+ * phone's does (--coast ms, how quickly), and a jump far away (the date rail
+ * let go), both timed from when they stop until the screen has no empty tile
+ * and until it has every photograph.
  *
  * Every tile on screen is looked at on every frame, weighted by how much of
  * the screen it covers, so the figures are shares of the photographs' area
@@ -32,12 +36,14 @@ const arg = (name, fallback) => {
   const at = args.indexOf(`--${name}`);
   return at >= 0 ? args[at + 1] : fallback;
 };
-const PROFILES = String(arg('profiles', 'desktop,phone')).split(',');
+const PROFILES = String(arg('profiles', 'desktop,wifi,phone')).split(',');
 const RUNS = Number(arg('runs', 1));
 const RTT = Number(arg('rtt', 300));
 const DOWN = Number(arg('down', 2000)) * 1000 / 8;
 const UP = Number(arg('up', 750)) * 1000 / 8;
 const SECONDS = Number(arg('seconds', 4));
+/** How quickly a let-go fling slows (ms): about a phone's. */
+const COAST_TAU = Number(arg('coast', 500));
 
 const PROFILE = {
   desktop: {
@@ -58,6 +64,8 @@ const PROFILE = {
     speeds: { reading: 1, flick: 3, fling: 8 },
   },
 };
+// The same phone at home, on the house Wi-Fi.
+PROFILE.wifi = { ...PROFILE.phone, link: { rtt: 20, down: 50000 * 1000 / 8, up: 20000 * 1000 / 8 } };
 
 async function signIn(page, url) {
   await page.goto(url, { waitUntil: 'load', timeout: 120000 });
@@ -142,6 +150,37 @@ function installSampler() {
     requestAnimationFrame(step);
   });
 
+  /**
+   * A fling let go: from *speed* px/ms slowing the way a phone's does (by
+   * e^(-t/tau)) until it stops; then how long until no empty point, and until
+   * all photographs, where it came to rest.
+   */
+  window.__coast = (speed, tau, limit) => new Promise((resolve) => {
+    const scroller = document.querySelector('#scroller');
+    let start = 0;
+    let last = 0;
+    let rested = 0;
+    let covered = null;
+    const step = (at) => {
+      if (!start) { start = at; last = at; }
+      if (!rested) {
+        const v = speed * Math.exp(-(at - start) / tau);
+        scroller.scrollTop += v * (at - last);
+        last = at;
+        if (v < 0.05) rested = at;
+        requestAnimationFrame(step);
+        return;
+      }
+      const counts = window.__sample();
+      const took = at - rested;
+      if (covered == null && !counts.empty) covered = took;
+      if (!counts.empty && !counts.preview) { resolve({ covered: covered ?? took, sharp: took, end: scroller.scrollTop }); return; }
+      if (took > limit) { resolve({ covered, sharp: null, end: scroller.scrollTop }); return; }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+
   /** Jump to *top*; how long until no empty point, and until all photographs. */
   window.__jump = (top, limit) => new Promise((resolve) => {
     const scroller = document.querySelector('#scroller');
@@ -164,7 +203,8 @@ const pct = (n, total) => (total ? (100 * n / total) : 0);
 
 async function runProfile(browser, name) {
   const profile = PROFILE[name];
-  const link = profile.slow ? await slowLink(HOME, { rtt: RTT, down: DOWN, up: UP }) : null;
+  const link = profile.slow
+    ? await slowLink(HOME, profile.link || { rtt: RTT, down: DOWN, up: UP }) : null;
   const url = link ? link.url : HOME;
   const context = await browser.newContext(profile.context);
   const page = await context.newPage();
@@ -201,6 +241,17 @@ async function runProfile(browser, name) {
     at = r.end + view * 6;
   }
 
+  // A fling let go, slowing to a stop somewhere not seen before.
+  await page.evaluate(([top]) => { document.querySelector('#scroller').scrollTop = top; }, [at]);
+  await page.waitForFunction(() => {
+    const c = window.__sample();
+    return !c.empty && !c.preview;
+  }, null, { timeout: 30000, polling: 100 }).catch(() => {});
+  await page.waitForTimeout(1200);
+  results.coast = await page.evaluate(([s, tau, limit]) => window.__coast(s, tau, limit),
+    [profile.speeds.fling, COAST_TAU, 15000]);
+  at = results.coast.end + view * 6;
+
   // The date rail let go far away.
   await page.waitForTimeout(1500);
   const height = await page.evaluate(() => document.querySelector('#scroller').scrollHeight);
@@ -212,9 +263,10 @@ async function runProfile(browser, name) {
 }
 
 function report(name, runs) {
-  const label = name === 'phone'
-    ? `phone (CPU 4x slower, ${RTT} ms round trip, ${arg('down', 2000)} kbit/s down)`
-    : 'desktop (home network)';
+  const label = {
+    phone: `phone far from home (CPU 4x slower, ${RTT} ms round trip, ${arg('down', 2000)} kbit/s down)`,
+    wifi: 'phone at home (CPU 4x slower, Wi-Fi: 20 ms round trip, 50 Mbit/s down)',
+  }[name] || 'desktop (home network)';
   console.log(`\n${label}`);
   console.log('  pace      px/ms   photo  preview   EMPTY  frames w/ empty  p95 frame   over link');
   for (const pace of Object.keys(PROFILE[name].speeds)) {
@@ -225,6 +277,9 @@ function report(name, runs) {
       + `  ${m('emptyFrames').toFixed(1).padStart(14)}%  ${m('p95frame').toFixed(0).padStart(6)} ms`
       + `  ${rows[0].kb == null ? '' : `${m('kb').toFixed(0).padStart(7)} KB`}`);
   }
+  const coasts = runs.map((r) => r.coast);
+  console.log(`  fling let go: no empty tile ${coasts.map((j) => (j.covered == null ? 'never' : `${Math.round(j.covered)} ms`)).join(', ')} after it stops;`
+    + ` every photograph after ${coasts.map((j) => (j.sharp == null ? '>15 s' : `${Math.round(j.sharp)} ms`)).join(', ')}`);
   const jumps = runs.map((r) => r.jump);
   console.log(`  jump far away: no empty tile after ${jumps.map((j) => (j.covered == null ? 'never' : `${Math.round(j.covered)} ms`)).join(', ')};`
     + ` every photograph after ${jumps.map((j) => (j.sharp == null ? '>15 s' : `${Math.round(j.sharp)} ms`)).join(', ')}`);

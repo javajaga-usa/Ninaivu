@@ -71,6 +71,102 @@ export function nextHopConcurrency(base) {
   return base;
 }
 
+/*
+ * How long thumbnails take to come, watched as they come. A phone far from
+ * home (the family in India, over Tailscale) waits a third of a second or
+ * more for every one, however small, and fetches only a few at a time; the
+ * grid then asks for pictures in a different order (grid.js planPictures).
+ * Watched rather than guessed: navigator.connection, the only other sign,
+ * says nothing of the distance and is missing in Safari.
+ */
+/** Thumbnails taking longer than this (ms, the middle of the last few) come
+ *  from far away. On the house Wi-Fi they take 20 to 80 ms. */
+export const FAR_MS = 200;
+const WAIT_SAMPLES = 24;
+/** Fewer than this and the link is not known yet. */
+const WAIT_KNOWN = 6;
+/** Quicker than this came from the browser's own copy, not over the link. */
+const FROM_COPY_MS = 8;
+const waits = [];
+let watcher = null;
+
+export function noteThumbWait(ms) {
+  if (!(ms >= FROM_COPY_MS)) return;
+  waits.push(ms);
+  if (waits.length > WAIT_SAMPLES) waits.shift();
+}
+
+/**
+ * Whether a finished request came over the link: not from the browser's own
+ * copy (nothing transferred; a revalidation still sends its headers), and not
+ * called off before an answer. A tile scrolled back to reads its picture from
+ * the disk in a few milliseconds, and counted, a page of those made a phone
+ * in India look as if it were at home.
+ */
+export function fromLink(entry) {
+  if (!entry || !(entry.responseStart > 0)) return false;
+  if (typeof entry.transferSize === 'number' && entry.transferSize === 0) return false;
+  return true;
+}
+
+/**
+ * How long a request waited on the link itself (ms): from being sent to the
+ * first of its answer. Not the time it spent queued in the browser before
+ * that: a jump at home asks for a hundred pictures at once, and the last of
+ * them waits half a second for a free connection on a link 20 ms long.
+ */
+export function linkWait(entry) {
+  if (entry.requestStart > 0 && entry.responseStart >= entry.requestStart) {
+    return entry.responseStart - entry.requestStart;
+  }
+  return entry.duration;
+}
+
+/** Start watching, once; the thumbnails already fetched count too. */
+export function watchThumbnails() {
+  if (watcher || typeof globalThis.PerformanceObserver !== 'function') return;
+  try {
+    // An observer, not getEntriesByType: the browser keeps only the first
+    // 250 entries for that, which a scroll uses up in seconds.
+    watcher = new globalThis.PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (!entry.name.includes('/api/thumb/') || !fromLink(entry)) continue;
+        noteThumbWait(linkWait(entry));
+      }
+    });
+    watcher.observe({ type: 'resource', buffered: true });
+  } catch {
+    watcher = null;
+  }
+}
+
+/** The middle of the last few thumbnails' waits (ms), or null if not known. */
+export function thumbWaitMs() {
+  if (waits.length < WAIT_KNOWN) return null;
+  const sorted = [...waits].sort((a, b) => a - b);
+  return sorted[sorted.length >> 1];
+}
+
+/** Whether thumbnails are coming from far away (see FAR_MS). */
+export function linkFar() {
+  const wait = thumbWaitMs();
+  return wait != null && wait >= FAR_MS;
+}
+
+/** Thumbnails quicker than this (ms) come from close by: the house Wi-Fi. */
+export const NEAR_MS = 80;
+
+/** Whether thumbnails are coming from close by, quickly (see NEAR_MS). */
+export function linkNear() {
+  const wait = thumbWaitMs();
+  return wait != null && wait < NEAR_MS;
+}
+
+/** For the tests: forget what was seen. */
+export function forgetThumbWaits() {
+  waits.length = 0;
+}
+
 function idleSchedule(callback) {
   if (typeof globalThis.requestIdleCallback === 'function') {
     return globalThis.requestIdleCallback(callback, { timeout: 800 });
