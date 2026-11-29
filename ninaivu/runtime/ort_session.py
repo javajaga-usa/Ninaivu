@@ -34,3 +34,19 @@ def _session(path: Path, threads: int, providers: Sequence[Any],
                     exc_info=True)
         return onnxruntime.InferenceSession(str(path), options,
                                             providers=["CPUExecutionProvider"])
+
+
+def open_dimensions(path: Path, sizes: Sequence[int]) -> dict[str, int]:
+    """The names of the sizes *path*'s first input leaves open, each with the
+    value at its place in *sizes* (``[1, 3, 512, 512]``), for :func:`_session`'s
+    *fixed*. The model is opened on the processor to read them: ONNX Runtime
+    only fixes a size by its name, and Core ML would not take DDColor with
+    them open ("Failed to create MLModel", on a Mac Studio)."""
+    import onnxruntime                                         # noqa: PLC0415
+    probe = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    try:
+        shape = probe.get_inputs()[0].shape
+    finally:
+        del probe
+    return {dim: int(size) for dim, size in zip(shape, sizes)
+            if isinstance(dim, str) and dim}

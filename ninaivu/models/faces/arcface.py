@@ -73,14 +73,28 @@ _ANCHORS_PER_CELL = 2
 _NMS_IOU = 0.4
 
 
-def _session(path: Path, threads: int):
+def _session(path: Path, threads: int, device: str = "cpu"):
+    """One of the pair on *device* (devices.IMAGE_DEVICES), the processor if
+    Core ML will not take it.
+
+    No compiled-model cache: Core ML compiles each of these in under a
+    second, and every engine worker process opens its own pair, so a shared
+    cache would only have them writing over each other."""
     import onnxruntime as ort  # noqa: PLC0415
 
+    from ...runtime.devices import CPU, image_providers  # noqa: PLC0415
     options = ort.SessionOptions()
     options.intra_op_num_threads = max(1, int(threads))
     options.inter_op_num_threads = 1
     options.log_severity_level = 3
-    return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    providers = image_providers(device) if device != "cpu" else [CPU]
+    if providers != [CPU]:
+        try:
+            return ort.InferenceSession(str(path), options, providers=providers)
+        except Exception:  # noqa: BLE001
+            log.warning("%s would not load on %s; using the processor", Path(path).name,
+                        device, exc_info=True)
+    return ort.InferenceSession(str(path), options, providers=[CPU])
 
 
 class Recogniser:
@@ -94,9 +108,13 @@ class Recogniser:
     embed_dim = EMBED_DIM
     min_det_score = MIN_DET_SCORE
 
-    def __init__(self, folder: Path, threads: int = 1) -> None:
-        self._detector = _session(Path(folder) / DETECTOR_FILE, threads)
-        self._recognizer = _session(Path(folder) / RECOGNIZER_FILE, threads)
+    def __init__(self, folder: Path, threads: int = 1, device: str | None = None) -> None:
+        from ...runtime.devices import apple_graphics_device  # noqa: PLC0415
+        #: Where the pair runs: Core ML's processor and graphics processor on a
+        #: Mac with Apple silicon under ``auto``, the processor elsewhere.
+        self.device = apple_graphics_device(device)
+        self._detector = _session(Path(folder) / DETECTOR_FILE, threads, self.device)
+        self._recognizer = _session(Path(folder) / RECOGNIZER_FILE, threads, self.device)
         self._det_input = self._detector.get_inputs()[0].name
         self._rec_input = self._recognizer.get_inputs()[0].name
         # The exported detector's nine outputs are scores, boxes and

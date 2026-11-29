@@ -313,8 +313,12 @@ class FaceEngine:
     model_id = MODEL_ID
     embed_dim = EMBED_DIM
 
-    def __init__(self, state_dir: Path, model: str | None = None) -> None:
+    def __init__(self, state_dir: Path, model: str | None = None,
+                 device: str | None = None) -> None:
         self.state_dir = Path(state_dir)
+        #: The household's ``ai_image_device`` (runtime.image_device): where
+        #: ArcFace's pair runs. OpenCV's pair is always on the processor.
+        self.device = device
         #: Which pair: ``"sface"`` (OpenCV's, the default) or ``"arcface"``
         #: (InsightFace's, the ``face_model`` setting once downloaded).
         self.model = "arcface" if model_id_for(model) == ARCFACE_MODEL_ID else "sface"
@@ -389,7 +393,8 @@ class FaceEngine:
             return
         self._waiting_for_files = False
         try:
-            pair = arcface.Recogniser(directory / Path(files["detector"]["file"]).parent)
+            pair = arcface.Recogniser(directory / Path(files["detector"]["file"]).parent,
+                                      device=self.device)
         except Exception as exc:  # noqa: BLE001
             self._detector = self._recognizer = None
             self.unavailable_reason = f"could not load the ArcFace models: {exc}"

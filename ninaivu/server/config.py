@@ -848,8 +848,10 @@ class Config:
     #: and graphics processor) or ``coreml-gpu`` (its graphics processor
     #: only). ``auto`` is Core ML for search on a Mac with Apple silicon,
     #: where an M4 Pro analysed photographs ten times faster than on the
-    #: processor, and the processor for the description and colouring models
-    #: until they are measured; the best graphics card there is elsewhere.
+    #: processor, and Core ML's processor and graphics processor for the
+    #: description model's image encoder, the colouring model and the ArcFace
+    #: face models (runtime/devices.py says what was measured); the best
+    #: graphics card there is elsewhere for search, the processor for the rest.
     #: Core ML compiles a model once, a minute or two, and keeps it. Off
     #: (ai_gpu) means the processor whatever this says. Takes effect when
     #: Ninaivu next starts.

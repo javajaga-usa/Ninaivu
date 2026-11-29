@@ -269,3 +269,33 @@ def test_arcface_tells_the_test_face_from_a_drawn_stranger(cfg):
         pytest.skip("the detector does not take the drawing for a face")
     rules = fm.thresholds_for(engine.model_id)
     assert fm.similarity(real.embedding, strangers[0].embedding) < rules.suggest
+
+
+def test_arcface_runs_on_core_ml_when_asked_and_falls_back_to_the_processor(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    from ninaivu.models.faces import arcface
+    from ninaivu.runtime import devices
+
+    monkeypatch.setattr(devices, "installed_onnx_providers",
+                        lambda: ["CoreMLExecutionProvider", "CPUExecutionProvider"])
+    asked = []
+
+    def opened(path, options, providers):
+        asked.append(providers)
+        if providers[0] != "CPUExecutionProvider" and "refuse" in str(path):
+            raise RuntimeError("Failed to create MLModel")
+        return providers
+
+    class Options:
+        pass
+
+    monkeypatch.setitem(sys.modules, "onnxruntime",
+                        types.SimpleNamespace(InferenceSession=opened, SessionOptions=Options))
+    on_gpu = arcface._session(tmp_path / "w600k_r50.onnx", 2, "coreml-gpu")
+    assert on_gpu[0][0] == "CoreMLExecutionProvider"
+    assert on_gpu[0][1]["MLComputeUnits"] == "CPUAndGPU"
+    assert "ModelCacheDirectory" not in on_gpu[0][1], "each worker compiles its own"
+    assert arcface._session(tmp_path / "refuse.onnx", 2, "coreml-gpu") == ["CPUExecutionProvider"]
+    assert arcface._session(tmp_path / "det_10g.onnx", 2, "cpu") == ["CPUExecutionProvider"]

@@ -53,25 +53,28 @@ def read_text(path: str, min_score: float, max_chars: int, threads: int) -> str 
     return ocr.read(path, min_score=min_score, max_chars=max_chars)["text"]
 
 
-def find_faces(state_dir: str, path: str, rotation: int, model: str = "sface") -> Any:
+def find_faces(state_dir: str, path: str, rotation: int, model: str = "sface",
+               device: str | None = None) -> Any:
     """The faces in one original: a list of ``DetectedFace`` (each with its
     crop and embedding), ``None`` when the file cannot be read as an image,
     :data:`MISSING` when it is not there, :data:`AGAIN` when the models are
-    not. *model* is the ``face_model`` setting: which pair of models looks."""
+    not. *model* is the ``face_model`` setting: which pair of models looks;
+    *device* the ``ai_image_device`` one (runtime.image_device): where."""
     from ..models.faces import engine as faces                             # noqa: PLC0415
     if not Path(path).exists():
         return MISSING
     kept = _kept()
-    engine = kept.get(("faces", state_dir, model))
+    engine = kept.get(("faces", state_dir, model, device))
     if engine is None:
-        engine = kept[("faces", state_dir, model)] = faces.FaceEngine(Path(state_dir), model=model)
+        engine = kept[("faces", state_dir, model, device)] = faces.FaceEngine(
+            Path(state_dir), model=model, device=device)
     if not engine.available:
         # The models are not here (ArcFace chosen and not downloaded yet, say).
         # Not the photograph's fault: raising charged it a failure, and two
         # set it aside as having no faces, so the whole library was marked
         # "no faces" in minutes (audit C-02). Owed again, with the engine made
         # again next time in case the models have arrived since.
-        kept.pop(("faces", state_dir, model), None)
+        kept.pop(("faces", state_dir, model, device), None)
         return AGAIN
     image = faces.load_image_for_faces(Path(path), rotation)
     if image is None:

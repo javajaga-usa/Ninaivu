@@ -649,9 +649,9 @@ def test_the_drive_copy_of_the_index_carries_no_words(as_family, scanned, people
 
 
 def test_the_unmeasured_image_models_run_on_the_processor_on_a_mac():
-    """Only SigLIP 2's image half has been measured on Core ML (ten times
-    quicker on an M4 Pro); the description and colouring models stay on the
-    processor under auto until they are, and any can be put on Core ML."""
+    """image_providers itself keeps auto on the processor for a model not
+    measured on Core ML; the measured ones ask for it (resolve_image_device,
+    apple_graphics_device), and any can be put on Core ML."""
     offered = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
     assert devices.image_providers(None, offered, platform="darwin") == ["CPUExecutionProvider"]
     coreml = devices.image_providers("coreml-gpu", offered, platform="darwin")
@@ -675,6 +675,75 @@ def test_search_runs_on_core_ml_on_apple_silicon_unless_the_household_says_other
                                         arch="arm64") == "cpu", "the household's choice"
     assert devices.resolve_image_device("auto", coreml_measured=True,
                                         platform="linux") == "accelerated"
+
+
+def test_faces_and_colouring_use_the_macs_graphics_processor_under_auto():
+    """Measured on a Mac Studio (M5 Max): the ArcFace pair and DDColor gave
+    the processor's output on Core ML's processor and graphics processor, the
+    recogniser six to twenty times quicker and DDColor three times."""
+    mac = {"platform": "darwin", "arch": "arm64"}
+    assert devices.apple_graphics_device("auto", **mac) == "coreml-gpu"
+    assert devices.apple_graphics_device(None, **mac) == "coreml-gpu"
+    assert devices.apple_graphics_device("coreml", **mac) == "coreml", "the household's choice"
+    assert devices.apple_graphics_device("cpu", **mac) == "cpu"
+    assert devices.apple_graphics_device("auto", platform="darwin", arch="x86_64") == "cpu"
+    assert devices.apple_graphics_device("auto", platform="linux") == "cpu", \
+        "no other accelerator was measured for these"
+    assert devices.apple_graphics_device("auto", platform="win32") == "cpu"
+
+
+def test_an_open_size_is_fixed_by_its_name(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    from ninaivu.runtime import ort_session
+
+    class Probe:
+        def __init__(self, path, providers=None):
+            assert providers == ["CPUExecutionProvider"]
+
+        def get_inputs(self):
+            return [type("Input", (), {"shape": ["batch", 3, "height", "width"]})()]
+
+    monkeypatch.setitem(sys.modules, "onnxruntime",
+                        types.SimpleNamespace(InferenceSession=Probe))
+    assert ort_session.open_dimensions(tmp_path / "m.onnx", (1, 3, 512, 512)) == {
+        "batch": 1, "height": 512, "width": 512}
+
+
+def test_colouring_on_core_ml_is_given_one_size(monkeypatch, tmp_path):
+    from ninaivu.models.colour import runner
+    from ninaivu.runtime import ort_session
+
+    model = tmp_path / "ddcolor.onnx"
+    model.write_bytes(b"x")
+    monkeypatch.setattr(runner, "ready", lambda: None)
+    monkeypatch.setattr(runner, "model_path", lambda: model)
+    monkeypatch.setattr(devices, "apple_graphics_device", lambda choice=None, **_: "coreml-gpu")
+    monkeypatch.setattr(devices, "installed_onnx_providers",
+                        lambda: ["CoreMLExecutionProvider", "CPUExecutionProvider"])
+    monkeypatch.setattr(ort_session, "open_dimensions",
+                        lambda path, sizes: {"batch": sizes[0], "h": sizes[2], "w": sizes[3]})
+    seen = {}
+
+    class Session:
+        def get_providers(self):
+            return ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+
+        def get_inputs(self):
+            return [type("Input", (), {"name": "input"})()]
+
+    def opened(path, threads, providers, fixed=None):
+        seen.update(providers=providers, fixed=fixed)
+        return Session()
+
+    monkeypatch.setattr(ort_session, "_session", opened)
+    kept = runner._load({"image_device": "auto", "coreml_cache": str(tmp_path / "cache")})
+    assert kept["input"] == "input"
+    assert seen["fixed"] == {"batch": 1, "h": 512, "w": 512}
+    name, options = seen["providers"][0]
+    assert name == "CoreMLExecutionProvider" and options["MLComputeUnits"] == "CPUAndGPU"
+    assert options["ModelCacheDirectory"].startswith(str(tmp_path / "cache"))
 
 
 def test_core_ml_keeps_the_compiled_model_and_compiles_a_new_download_again(tmp_path):

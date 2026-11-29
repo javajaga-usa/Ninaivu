@@ -12,8 +12,10 @@ the host colours it and writes the result beside it as a JPEG. Only paths
 cross between the two, never the pixels.
 
 About a gigabyte in memory while it is loaded. Measured on four cores of a
-cloud machine: six seconds a photograph. The Mac's processor is the default
-(``image_providers``), as for the other image models.
+cloud machine: six seconds a photograph. On a Mac with Apple silicon it runs
+on Core ML's processor and graphics processor (devices.apple_graphics_device):
+169 ms against 556 on the processor of a Mac Studio, after a compile of about
+two minutes the first time, kept in the compiled-model cache.
 """
 from __future__ import annotations
 
@@ -53,13 +55,19 @@ def ready() -> str | None:
 def _load(setup: dict[str, Any]) -> dict[str, Any]:
     if why := ready():
         raise Unavailable(why)
-    from ...runtime.devices import coreml_cache, image_providers  # noqa: PLC0415
-    from ...runtime.ort_session import _session                     # noqa: PLC0415
+    from ...runtime.devices import apple_graphics_device, coreml_cache, image_providers  # noqa: PLC0415
+    from ...runtime.ort_session import _session, open_dimensions    # noqa: PLC0415
+    from .lab import COLORIZE_INPUT                                  # noqa: PLC0415
     path = model_path()
     started = time.monotonic()
+    device = apple_graphics_device(setup.get("image_device"))
+    # Core ML takes DDColor only at the one size it is always given.
+    fixed = (open_dimensions(path, (1, 3, COLORIZE_INPUT, COLORIZE_INPUT))
+             if device.startswith("coreml") else None)
     session = _session(path, int(setup.get("threads") or 2),
-                       image_providers(setup.get("image_device"),
-                                       cache=coreml_cache(setup.get("coreml_cache"), path)))
+                       image_providers(device,
+                                       cache=coreml_cache(setup.get("coreml_cache"), path)),
+                       fixed=fixed)
     log.warning("colouring model loaded on %s in %.1f s", session.get_providers()[0],
                 time.monotonic() - started)
     return {"session": session, "input": session.get_inputs()[0].name}

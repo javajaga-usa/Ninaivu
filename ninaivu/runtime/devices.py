@@ -113,6 +113,28 @@ def resolve_image_device(choice: str | None = None, *, coreml_measured: bool = F
     return "accelerated"
 
 
+def apple_graphics_device(choice: str | None = None, *, platform: str | None = None,
+                          arch: str | None = None) -> str:
+    """Where a model measured on Core ML's processor and graphics processor
+    runs for the household's ``ai_image_device`` *choice*: ``auto`` on a Mac
+    with Apple silicon is ``coreml-gpu``, the processor elsewhere (no other
+    accelerator was measured for these models). A choice the household made
+    is kept, except ``accelerated``, which only a Mac can mean here.
+
+    Used by the face models and DDColor. Measured on a Mac Studio (M5 Max,
+    2026-11-29, the same output as the processor to 1e-5, the recogniser's
+    vectors at cosine 1.000000): the face recogniser 2.9 ms a face against
+    18.7 on the processor (9 ms against 188 for eight), the face detector 27
+    ms against 36, DDColor 169 ms against 556. Core ML on every unit was no
+    quicker, and for DDColor it compiled again on each load (42 s) where the
+    processor and graphics processor reload from the cache in half a second.
+    """
+    chosen = resolve_image_device(choice, coreml_measured=True, platform=platform, arch=arch)
+    if chosen == "coreml" and (choice or "auto").lower() == "auto":
+        return "coreml-gpu"
+    return chosen if chosen in IMAGE_DEVICES else "cpu"
+
+
 def coreml_cache(root: str | Path | None, model: Path) -> Path | None:
     """Where Core ML keeps *model* compiled, under *root* (the model host's
     ``coreml_cache``), or None for no cache.

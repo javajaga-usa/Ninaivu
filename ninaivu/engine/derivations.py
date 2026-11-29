@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import runtime
 from ..storage import db
 from . import work
 
@@ -201,7 +202,8 @@ def _faces_jobs(ctx: Context, conn, items: list[int]):  # noqa: ANN001, ANN202
                  f"trashed=0 AND kind='picture' AND face_version < ? AND {db.AI_MAY_READ}",
                  (_faces_version(),))
     return {item: (work.find_faces, (ctx.faces_state, str(Path(ctx.root) / row["rel_path"]),
-                                     int(row["rotation"] or 0), _face_model(ctx)))
+                                     int(row["rotation"] or 0), _face_model(ctx),
+                                     runtime.image_device(ctx.cfg)))
             for item, row in rows.items()}
 
 
