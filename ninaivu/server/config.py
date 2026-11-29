@@ -548,7 +548,7 @@ class Config:
     #: hours (0: only when asked). An unplugged disk is caught up when it returns.
     mirror_every_hours: float = 24
     #: Read the whole second copy back and compare every fingerprint this often,
-    #: in days. 0 is only when asked.
+    #: in days, a share of it each day (storage/mirror.py). 0 is only when asked.
     mirror_verify_days: int = 30
     #: An encrypted copy somewhere else — any S3-compatible service, or a
     #: folder on a share or somebody else's disk (ninaivu/cloud/offsite.py).

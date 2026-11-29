@@ -5903,6 +5903,7 @@
   "Changed": "மாறியது",
   "Check finished {when}: all {checked} files read back intact.": "சரிபார்ப்பு {when} முடிந்தது: {checked} கோப்புகளும் சேதமின்றி மீண்டும் படிக்கப்பட்டன.",
   "Check finished {when}: {checked} read back, {bad} no longer matched and {missing} were missing; they are copied again.": "சரிபார்ப்பு {when} முடிந்தது: {checked} மீண்டும் படிக்கப்பட்டன, {bad} இனி பொருந்தவில்லை, {missing} காணவில்லை; அவை மீண்டும் நகலெடுக்கப்படும்.",
+  "Checked {checked} of {total} files {when}; the rest is read over the coming days.": "{when} {total} கோப்புகளில் {checked} சரிபார்க்கப்பட்டன; மீதமுள்ளவை வரும் நாட்களில் படிக்கப்படும்.",
   "Check paused {when} after {checked} files for the copy that was due; it carries on after it.": "நிலுவையில் இருந்த நகலுக்காக {checked} கோப்புகளுக்குப் பிறகு {when} சரிபார்ப்பு இடைநிறுத்தப்பட்டது; அதன் பின் தொடரும்.",
   "Check stopped {when} after {checked} files. It carries on from there next time.": "{checked} கோப்புகளுக்குப் பிறகு {when} சரிபார்ப்பு நிறுத்தப்பட்டது. அடுத்த முறை அங்கிருந்து தொடரும்.",
   "Check stopped {when} with a problem; see above.": "சரிபார்ப்பு {when} ஒரு சிக்கலுடன் நின்றது; மேலே பார்க்கவும்.",
