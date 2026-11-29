@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import {
   AdaptivePreloader,
   DONE_LIMIT,
+  FAR_MS,
+  NEAR_MS,
   connectionProfile,
+  forgetThumbWaits,
+  fromLink,
+  linkWait,
+  linkFar,
+  linkNear,
+  noteThumbWait,
+  thumbWaitMs,
   interleaveDirectional,
   predictionMs,
 } from '../ninaivu/static/js/preload-policy.js';
@@ -70,4 +79,61 @@ check('the finished list stays bounded however recent its pictures are', () => {
   // The newest are the ones kept.
   assert.ok(preloader.done.has(`/api/thumb/${DONE_LIMIT + 499}`));
   assert.ok(!preloader.done.has('/api/thumb/0'));
+});
+
+check('the link is not known until a few thumbnails have come', () => {
+  forgetThumbWaits();
+  assert.equal(thumbWaitMs(), null);
+  for (let i = 0; i < 5; i += 1) noteThumbWait(400);
+  assert.equal(thumbWaitMs(), null);
+  assert.equal(linkFar(), false);
+  assert.equal(linkNear(), false);
+});
+
+check('thumbnails a third of a second each come from far away', () => {
+  forgetThumbWaits();
+  for (let i = 0; i < 10; i += 1) noteThumbWait(300 + i * 10);
+  assert.ok(thumbWaitMs() >= FAR_MS);
+  assert.equal(linkFar(), true);
+  assert.equal(linkNear(), false);
+});
+
+check('the house Wi-Fi is close by, and the browser\'s own copies do not count', () => {
+  forgetThumbWaits();
+  for (let i = 0; i < 10; i += 1) noteThumbWait(30);
+  // A copy the browser had answers in a millisecond or two: not the link.
+  for (let i = 0; i < 50; i += 1) noteThumbWait(1);
+  assert.equal(thumbWaitMs(), 30);
+  assert.ok(thumbWaitMs() < NEAR_MS);
+  assert.equal(linkNear(), true);
+  assert.equal(linkFar(), false);
+});
+
+check('only the last few thumbnails count: coming home is noticed', () => {
+  forgetThumbWaits();
+  for (let i = 0; i < 30; i += 1) noteThumbWait(500);
+  assert.equal(linkFar(), true);
+  for (let i = 0; i < 30; i += 1) noteThumbWait(25);
+  assert.equal(linkFar(), false);
+  assert.equal(linkNear(), true);
+  forgetThumbWaits();
+});
+
+check('only requests that went over the link say how far it is', () => {
+  // From the browser's own copy: nothing transferred.
+  assert.equal(fromLink({ responseStart: 12, transferSize: 0, decodedBodySize: 9000 }), false);
+  // Called off before any answer.
+  assert.equal(fromLink({ responseStart: 0, transferSize: 0 }), false);
+  // Over the link, and a revalidation (its headers only).
+  assert.equal(fromLink({ responseStart: 340, transferSize: 9300 }), true);
+  assert.equal(fromLink({ responseStart: 320, transferSize: 280 }), true);
+  // A browser that does not say what it transferred: counted.
+  assert.equal(fromLink({ responseStart: 330 }), true);
+});
+
+check('the wait is the link\'s, not the queue\'s in the browser', () => {
+  // Queued 600 ms for a connection, then 25 ms there and back: close by.
+  assert.equal(linkWait({ startTime: 0, requestStart: 600, responseStart: 625, duration: 640 }), 25);
+  // No request timing given: the whole of it.
+  assert.equal(linkWait({ startTime: 0, requestStart: 0, responseStart: 0, duration: 380 }), 380);
 });

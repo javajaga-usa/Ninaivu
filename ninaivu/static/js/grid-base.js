@@ -633,6 +633,21 @@ export class Grid extends EventTarget {
     return this.scrubbing && this.scrolling;
   }
 
+  /** Whether this tile waits for its picture for now, showing its colour (and
+   *  its preview, see grid.js). Asked again on every frame it stays made. */
+  holdPicture(cell) { // eslint-disable-line no-unused-vars
+    return this.deferPictures();
+  }
+
+  /** Whether a tile made now asks for the small picture rather than the sharp
+   *  one: while the scroll goes on (see paintCell). */
+  wantsSmall() {
+    return this.scrolling;
+  }
+
+  /** A tile's picture has just arrived. */
+  pictureArrived(node) {} // eslint-disable-line no-unused-vars
+
   /* ---------------------------------------------------------------- */
 
   /** Speed and direction from this frame and the last, smoothed. */
@@ -848,7 +863,9 @@ export class Grid extends EventTarget {
     const sharp = new Image();
     sharp.decoding = 'async';
     if ('fetchPriority' in sharp) sharp.fetchPriority = this.onScreen(cell) ? 'high' : 'auto';
+    node.sideImage = sharp;
     const swap = () => {
+      if (node.sideImage === sharp) node.sideImage = null;
       if (node.pendingSrc !== url) return;            // recycled, or wanted elsewhere
       node.pendingSrc = null;
       if (img.hidden || node.dataset.id !== String(cell.id) || !this.mounted.has(cell.n)) return;
@@ -858,7 +875,10 @@ export class Grid extends EventTarget {
       const decoded = sharp.decode ? sharp.decode() : Promise.resolve();
       decoded.then(swap, swap);
     };
-    sharp.onerror = () => { if (node.pendingSrc === url) node.pendingSrc = null; };
+    sharp.onerror = () => {
+      if (node.sideImage === sharp) node.sideImage = null;
+      if (node.pendingSrc === url) node.pendingSrc = null;
+    };
     sharp.src = url;
   }
 
@@ -873,7 +893,7 @@ export class Grid extends EventTarget {
   }
 
   /** One tile of the band: made, or brought up to date (see renderBand). */
-  renderCell(cell, wanted, deferring) {
+  renderCell(cell, wanted) {
     wanted.add(cell.n);
     let node = this.mounted.get(cell.n);
     if (!node) {
@@ -881,9 +901,9 @@ export class Grid extends EventTarget {
       this.mounted.set(cell.n, node);
       this.container.appendChild(node);
       this.paintCell(node, cell);
-    } else if (node.deferred && !deferring) {
-      // Made while the rail's handle moved, waiting for its picture: the
-      // handle has stopped, so it gets one now.
+    } else if (node.deferred && !this.holdPicture(cell)) {
+      // Made while it had to wait for its picture (the rail's handle moving,
+      // a slow link busy with others): its turn has come.
       this.paintCell(node, cell);
     } else {
       // Already mounted: reposition, and re-sync the state that can change
@@ -910,10 +930,10 @@ export class Grid extends EventTarget {
     const { top: viewTop, height: viewHeight } = this.viewport();
     const later = [];
     for (const cell of cells) {
-      if (cell.y + cell.h > viewTop && cell.y < viewTop + viewHeight) this.renderCell(cell, wanted, deferring);
+      if (cell.y + cell.h > viewTop && cell.y < viewTop + viewHeight) this.renderCell(cell, wanted);
       else later.push(cell);
     }
-    for (const cell of later) this.renderCell(cell, wanted, deferring);
+    for (const cell of later) this.renderCell(cell, wanted);
     for (const [index, node] of this.mounted) {
       if (!wanted.has(index)) {
         this.mounted.delete(index);
@@ -974,6 +994,7 @@ export class Grid extends EventTarget {
       img.classList.add('ready');
       node.classList.remove('loading');
       this.prefetcher.pump();
+      this.pictureArrived(node);
     });
     img.addEventListener('error', () => {
       clearTimeout(node.shimmerTimer);
@@ -1051,6 +1072,12 @@ export class Grid extends EventTarget {
     node.remove();
     clearTimeout(node.shimmerTimer);
     node.pendingSrc = null;
+    // A sharper picture still on its way for a tile gone: stop it, as below.
+    if (node.sideImage) {
+      const side = node.sideImage;
+      node.sideImage = null;
+      if (!side.complete) side.removeAttribute('src');
+    }
     if (keep) {
       node.className = 'cell';
       const img = node.querySelector('img');
@@ -1140,7 +1167,7 @@ export class Grid extends EventTarget {
       // network at any pace and met its tiles still empty.
       const full = this.cellThumbUrl(cell);
       const current = img.getAttribute('src');
-      const url = current === full || !this.scrolling ? full : this.cellThumbUrl(cell, true);
+      const url = current === full || !this.wantsSmall() ? full : this.cellThumbUrl(cell, true);
       // Holding this very picture, sharp or small, and decoded: it stays on
       // screen, and a sharper one comes in on the side (swapIn). Pointing the
       // tile straight at the new address dropped the tile to its colour and
@@ -1152,7 +1179,7 @@ export class Grid extends EventTarget {
       // shows it, any other shows its colour and waits until the handle stops
       // (see beginScrub). Its <img> keeps whatever picture it held, hidden, so
       // the pool can still hand it back to that one.
-      node.deferred = !holds && this.deferPictures();
+      node.deferred = !holds && this.holdPicture(cell);
       if (node.deferred) {
         img.classList.remove('ready', 'instant');
         node.classList.remove('loading');
