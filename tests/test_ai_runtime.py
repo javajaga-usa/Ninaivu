@@ -693,7 +693,8 @@ def test_faces_and_colouring_use_the_macs_graphics_processor_under_auto():
 
 
 def test_an_open_size_is_fixed_by_its_name(monkeypatch, tmp_path):
-    import onnxruntime
+    import sys
+    import types
 
     from ninaivu.runtime import ort_session
 
@@ -704,7 +705,8 @@ def test_an_open_size_is_fixed_by_its_name(monkeypatch, tmp_path):
         def get_inputs(self):
             return [type("Input", (), {"shape": ["batch", 3, "height", "width"]})()]
 
-    monkeypatch.setattr(onnxruntime, "InferenceSession", Probe)
+    monkeypatch.setitem(sys.modules, "onnxruntime",
+                        types.SimpleNamespace(InferenceSession=Probe))
     assert ort_session.open_dimensions(tmp_path / "m.onnx", (1, 3, 512, 512)) == {
         "batch": 1, "height": 512, "width": 512}
 

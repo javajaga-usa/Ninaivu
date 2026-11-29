@@ -272,7 +272,8 @@ def test_arcface_tells_the_test_face_from_a_drawn_stranger(cfg):
 
 
 def test_arcface_runs_on_core_ml_when_asked_and_falls_back_to_the_processor(monkeypatch, tmp_path):
-    import onnxruntime
+    import sys
+    import types
 
     from ninaivu.models.faces import arcface
     from ninaivu.runtime import devices
@@ -287,7 +288,11 @@ def test_arcface_runs_on_core_ml_when_asked_and_falls_back_to_the_processor(monk
             raise RuntimeError("Failed to create MLModel")
         return providers
 
-    monkeypatch.setattr(onnxruntime, "InferenceSession", opened)
+    class Options:
+        pass
+
+    monkeypatch.setitem(sys.modules, "onnxruntime",
+                        types.SimpleNamespace(InferenceSession=opened, SessionOptions=Options))
     on_gpu = arcface._session(tmp_path / "w600k_r50.onnx", 2, "coreml-gpu")
     assert on_gpu[0][0] == "CoreMLExecutionProvider"
     assert on_gpu[0][1]["MLComputeUnits"] == "CPUAndGPU"

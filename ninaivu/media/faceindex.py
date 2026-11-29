@@ -184,8 +184,9 @@ class FaceIndexer:
                 # for nothing, as it always has.
                 chosen = getattr(self.engine, "model", "sface")
                 spare = {"model": chosen} if chosen != "sface" else {}
-                engine = own.engine = faces_mod.FaceEngine(
-                    self.engine.state_dir, device=getattr(self.engine, "device", None), **spare)
+                if getattr(self.engine, "device", None):
+                    spare["device"] = self.engine.device       # where ArcFace's pair runs
+                engine = own.engine = faces_mod.FaceEngine(self.engine.state_dir, **spare)
                 if not engine.available:
                     engine = own.engine = self.engine
             return engine
