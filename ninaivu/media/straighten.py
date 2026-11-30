@@ -133,6 +133,9 @@ class Progress:
             #: Looked at by an earlier run, before a restart: counted as done.
             self.earlier = 0
             self.no_person = 0
+            #: Sideways to the model, with nobody in them, and not read the
+            #: same way when shown turned (orientnet.agrees_all_ways): left alone.
+            self.doubtful = 0
             self.applied = 0
             self.skipped = 0
             self.errors = 0
@@ -212,6 +215,14 @@ _ALREADY_SEEN = (
 #: that is not an orderly one (a power cut, a stop that had to be forced) loses
 #: only what was looked at since.
 REMEMBER_EVERY = 10.0
+
+#: Which photographs the survey has looked at so far, in meta: "people" (only
+#: photographs with somebody in them were turned) or :data:`WHOLE_LIBRARY`.
+POLICY_KEY = "straighten_policy"
+#: Every photograph, a photograph with nobody in it held to
+#: orientnet.agrees_all_ways. Named with a version so that a better second
+#: witness later can look at the library again the same way.
+WHOLE_LIBRARY = "whole-library-1"
 
 #: The most photographs judged at once, however large the machine.
 MAX_READERS = 8
@@ -610,6 +621,26 @@ class Straightener:
             if self._forget or (not self._stop.is_set() and not failed):
                 resume.done(conn, RESUME_NAME)
 
+    @staticmethod
+    def _look_again_for_the_whole_library(conn, requires_face: bool) -> None:
+        """Once, when the survey first looks at photographs with nobody in
+        them: forget what it has looked at, so the whole library is looked
+        at again. A photograph it passed over before for having nobody in it
+        is remembered only as looked at (orientation_seen keeps no reason),
+        and would otherwise never be looked at again. What waits for review
+        and what was turned are kept. Nothing to do the other way round: a
+        survey of only photographs with people turns fewer, never more."""
+        policy = "people" if requires_face else WHOLE_LIBRARY
+        if db.get_meta(conn, POLICY_KEY) == policy:
+            return
+        with db._write_lock:                                # noqa: SLF001
+            if policy == WHOLE_LIBRARY:
+                conn.execute("DELETE FROM orientation_seen")
+                log.info("straighten: the whole library is looked at again, "
+                         "now that photographs with nobody in them are too")
+            db.set_meta(conn, POLICY_KEY, policy)
+            conn.commit()
+
     def _failed(self, what: str, exc: BaseException) -> bool:
         """A run that died (the database locked, the disk full) says so and
         keeps its place for the next start, instead of showing itself busy
@@ -650,6 +681,7 @@ class Straightener:
             conn.execute("DELETE FROM orientation_proposals WHERE status='pending'")
             conn.execute("DELETE FROM orientation_seen")
             conn.commit()
+        self._look_again_for_the_whole_library(conn, requires_face)
 
         rows = self._candidates(conn, roots, limit, skip_unreadable=self._governed,
                                 added_since=added_since)
@@ -711,7 +743,13 @@ class Straightener:
                     exif_orientation=tag,
                     enabled=True,
                 )
-            return work, verdict
+                # The second witness for a photograph that may have nobody in
+                # it, asked here on the reader's thread rather than on the one
+                # that writes things down: three more looks each.
+                steady = None
+                if not requires_face and verdict.source == "model" and verdict.turns:
+                    steady = orientnet.agrees_all_ways(work, verdict.rotation)
+            return work, verdict, steady
 
         # Judged several at a time on a machine that has the room (see
         # readers_for), and taken back here in the order the list gives them:
@@ -782,7 +820,7 @@ class Straightener:
                 self.progress._bump(skipped=1)
                 continue
             try:
-                work, verdict = future.result() if future is not None else judge(row)
+                work, verdict, steady = future.result() if future is not None else judge(row)
             except Exception as exc:                        # noqa: BLE001
                 # Not remembered as judged: a drive that was busy or away is
                 # looked at again next time.
@@ -805,6 +843,14 @@ class Straightener:
                 # version of the file goes, as for one found upright.
                 stale.append(row["id"])
                 self.progress._bump(no_person=1, skipped=1)
+                continue
+            if (not requires_face and not steady
+                    and not self._has_a_person(upright.apply(work, verdict.rotation))):
+                # The whole library: nobody in it to say which way is up, and
+                # the model reads it differently when shown it turned — a
+                # picture with no way up of its own. Left alone.
+                stale.append(row["id"])
+                self.progress._bump(doubtful=1, skipped=1)
                 continue
             pending.append((row["id"], verdict.rotation, verdict.confidence,
                             row["rotation"], row["rot_source"], now,

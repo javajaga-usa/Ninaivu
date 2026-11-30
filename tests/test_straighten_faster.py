@@ -251,3 +251,66 @@ def test_the_model_runs_where_the_face_models_do(monkeypatch):
     assert orientnet.device() == "coreml-gpu"
     orientnet.configure(Path("."), "cpu")
     assert orientnet.device() == "cpu"
+
+
+# -- the whole library: a second witness for photographs with nobody in them ------
+
+@pytest.mark.real_agreement
+def test_a_picture_read_the_same_every_way_agrees(monkeypatch):
+    picture = Image.new("RGB", (60, 40))
+    # Mark the top-left corner, so each view is told apart by where it went.
+    picture.putpixel((0, 0), (255, 0, 0))
+
+    def model(img, models_dir=None):
+        width, height = img.size
+        corner = {(0, 0): 0, (width - 1, 0): 90, (width - 1, height - 1): 180,
+                  (0, height - 1): 270}
+        for (x, y), shown in corner.items():
+            if img.getpixel((x, y)) == (255, 0, 0):
+                return (90 - shown) % 360, 0.92
+        return 0, 0.3
+
+    monkeypatch.setattr(orientnet, "predict", model)
+    assert model(picture) == (90, 0.92)
+    assert orientnet.agrees_all_ways(picture, 90) is True
+
+
+@pytest.mark.real_agreement
+def test_a_picture_with_no_way_up_of_its_own_does_not(monkeypatch):
+    # Coins on a table: the model asks for half a turn however it is shown.
+    monkeypatch.setattr(orientnet, "predict", lambda img, models_dir=None: (180, 0.87))
+    assert orientnet.agrees_all_ways(Image.new("RGB", (40, 40)), 180) is False
+
+
+@pytest.mark.real_agreement
+def test_the_whole_library_leaves_a_picture_with_no_way_up_alone(straightener):
+    job, cfg, conn = straightener          # predict always says 90: no way up
+    job.survey([cfg.active_root]); _run(job)
+    snap = job.progress.snapshot()
+    assert snap["proposed"] == 0 and snap["doubtful"] > 0
+    assert conn.execute("SELECT COUNT(*) FROM orientation_proposals").fetchone()[0] == 0
+
+
+def test_the_whole_library_is_looked_at_again_once(straightener):
+    """Photographs passed over before for having nobody in them are only
+    remembered as looked at, so the first whole-library survey forgets that."""
+    job, cfg, conn = straightener
+    cfg.straighten_requires_face = True
+    job._look_again_for_the_whole_library(conn, True)
+    ids = [r[0] for r in conn.execute("SELECT id, indexed_at FROM assets")]
+    conn.executemany("INSERT INTO orientation_seen(asset_id, indexed_at) "
+                     "SELECT id, indexed_at FROM assets WHERE id=?", [(i,) for i in ids])
+    conn.commit()
+    job._look_again_for_the_whole_library(conn, False)
+    assert conn.execute("SELECT COUNT(*) FROM orientation_seen").fetchone()[0] == 0
+    assert db.get_meta(conn, straighten.POLICY_KEY) == straighten.WHOLE_LIBRARY
+    # Once: what the whole-library survey looks at from then on is kept.
+    conn.execute("INSERT INTO orientation_seen(asset_id, indexed_at) VALUES(?, 1)", (ids[0],))
+    conn.commit()
+    job._look_again_for_the_whole_library(conn, False)
+    assert conn.execute("SELECT COUNT(*) FROM orientation_seen").fetchone()[0] == 1
+
+
+def test_the_whole_library_is_the_default():
+    from ninaivu.server.config import Config
+    assert Config().straighten_requires_face is False

@@ -391,13 +391,14 @@ class Config:
 
     #: Only ever straighten a photograph with a person in it.
     #:
-    #: The orientation model is happy to judge a landscape, a document or a
-    #: plate of food, and it is usually right — but "usually" is not the bar
-    #: for rewriting somebody's library unattended. A found face is a second,
-    #: independent witness that the picture is of people and that this way up
-    #: is the way a person stands. Off, it will straighten everything it is
-    #: confident about.
-    straighten_requires_face: bool = setting(True, env="NINAIVU_STRAIGHTEN_REQUIRES_FACE")
+    #: Off (the default since 5.4), the whole library is straightened. A found
+    #: face is still the second witness for a photograph with people in it;
+    #: one with nobody in it (a landscape, a meal, a sign) is turned only when
+    #: the model reads it the same way shown turned each of the four ways
+    #: (orientnet.agrees_all_ways), which leaves alone pictures with no way up
+    #: of their own, such as coins on a table or a page shot from above. On,
+    #: only photographs with somebody in them are turned, as before 5.4.
+    straighten_requires_face: bool = setting(False, env="NINAIVU_STRAIGHTEN_REQUIRES_FACE")
     #: Look for sideways photographs by itself, after every scan.
     #:
     #: On, the survey runs over whatever a scan has just indexed (and only
@@ -408,8 +409,8 @@ class Config:
     straighten_auto: bool = setting(True, env="NINAIVU_STRAIGHTEN_AUTO")
     #: Turn what that automatic survey finds, without waiting for approval.
     #:
-    #: The survey only proposes what the model is sure of (and, by default, only
-    #: photographs with a person in them), and each run is one batch that Undo
+    #: The survey only proposes what the model is sure of (and holds a
+    #: photograph with nobody in it to a second check), and each run is one batch that Undo
     #: puts back exactly, thumbnails included. A survey started by the button is
     #: never applied for you: somebody who pressed it is there to look.
     straighten_auto_apply: bool = setting(True, env="NINAIVU_STRAIGHTEN_AUTO_APPLY")

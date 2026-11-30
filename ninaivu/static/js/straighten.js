@@ -270,7 +270,8 @@ export class StraightenPanel {
       if (p.status === 'done' && (p.kind || 'surveying') === 'surveying' && !counts.pending && p.total) {
         box.appendChild(el('p', 'hint',
           i18n.t('Looked at {count} photographs and found nothing sideways.', { count: p.total })
-          + (p.no_person ? ` ${i18n.t('{count} were sideways but had nobody in them, so they were left alone.', { count: p.no_person })}` : '')));
+          + (p.no_person ? ` ${i18n.t('{count} were sideways but had nobody in them, so they were left alone.', { count: p.no_person })}` : '')
+          + (p.doubtful ? ` ${i18n.t('{count} could be either way up, with nobody in them, so they were left alone.', { count: p.doubtful })}` : '')));
       }
       if (p.status === 'error' && p.message) {
         box.appendChild(el('p', 'warn', p.message));
