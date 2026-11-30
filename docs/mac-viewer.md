@@ -27,6 +27,11 @@ It asks for the family app's address, the one you would type in a browser,
 for example `http://192.168.1.20`, `http://studio.local:8080` or
 `https://studio.tail1234.ts.net`. Typed without `http://` or `https://`, it tries
 plain HTTP first and HTTPS when only that answers (a server with HTTPS on).
+For a server on HTTPS with Ninaivu's own certificate, the Mac must trust
+Ninaivu's certificate authority first, as a browser on it must: open
+`/ninaivu-ca.crt` on the server's address in Safari, add it to the login
+keychain and set it to **Always Trust**.
+Until then the Viewer says the server could not be reached.
 Sign in as usual. **Change Server…** in the
 Viewer menu (⌘,) points it somewhere else, and signs you out.
 
