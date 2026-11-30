@@ -93,7 +93,7 @@ export class StraightenPanel {
   }
 
   _holdButtons(held) {
-    for (const id of ['#st-go', '#st-new', '#st-undo', '#st-resurvey', '#st-apply']) {
+    for (const id of ['#st-go', '#st-new', '#st-undo', '#st-resurvey', '#st-apply', '#st-apply-every']) {
       const button = $(id);
       if (button) button.disabled = held;
     }
@@ -106,6 +106,7 @@ export class StraightenPanel {
     // is going.
     $('#st-go')?.addEventListener('click', () => this._once(() => this.go()));
     $('#st-apply')?.addEventListener('click', () => this._once(() => this.apply()));
+    $('#st-apply-every')?.addEventListener('click', () => this._once(() => this.applyEvery()));
     $('#st-undo')?.addEventListener('click', () => this._once(() => this.undo()));
     $('#st-resurvey')?.addEventListener('click', () => this._once(() => this.startOver()));
     $('#st-new')?.addEventListener('click', () => this._once(() => this.survey(false, true)));
@@ -362,9 +363,25 @@ export class StraightenPanel {
     const chosen = this.state.chosen.size;
     const apply = $('#st-apply');
     if (!apply) return;
-    apply.disabled = this._busy || chosen === 0 || !!this.state.status?.progress?.running;
-    apply.textContent = chosen === items.length
-      ? i18n.t('Straighten all {count}', { count: chosen }) : i18n.t('Straighten {count}', { count: chosen });
+    const running = !!this.state.status?.progress?.running;
+    const total = this.state.total || items.length;
+    const more = total > items.length;
+    apply.disabled = this._busy || chosen === 0 || running;
+    // With more waiting than the page shows, "all" would be a lie for the
+    // shown ones: they are "these", and every one has its own button.
+    apply.textContent = more
+      ? i18n.t('Straighten these {count}', { count: chosen })
+      : chosen === items.length
+        ? i18n.t('Straighten all {count}', { count: chosen }) : i18n.t('Straighten {count}', { count: chosen });
+    apply.classList.toggle('primary', !more);
+    apply.classList.toggle('ghost', more);
+    const every = $('#st-apply-every');
+    if (every) {
+      const skipped = items.length - chosen;
+      every.hidden = !more;
+      every.disabled = this._busy || running || total - skipped <= 0;
+      every.textContent = i18n.t('Straighten all {count}', { count: total - skipped });
+    }
   }
 
 
@@ -432,6 +449,29 @@ export class StraightenPanel {
     } catch (err) { this.toast(err.message, true); }
   }
 
+
+  /** Every photograph waiting, in one press: the shown ones somebody
+   * clicked to skip are skipped, and the rest of the list, past the 200
+   * shown, is turned with them. */
+  async applyEvery() {
+    const skipped = this.state.items
+      .map((i) => i.id).filter((id) => !this.state.chosen.has(id));
+    const count = (this.state.total || 0) - skipped.length;
+    if (count <= 0) return;
+    if (!window.confirm(i18n.t('Straighten all {count} photographs waiting? The last batch can always be undone.', { count }))) return;
+    try {
+      if (skipped.length) {
+        await json('/api/straighten/dismiss', {
+          method: 'POST', body: JSON.stringify({ ids: skipped }),
+        });
+      }
+      await json('/api/straighten/apply', {
+        method: 'POST', body: JSON.stringify({ every: true }),
+      });
+      this.toast(i18n.t('Straightening {count} photographs.', { count }));
+      await this.refresh();
+    } catch (err) { this.toast(err.message, true); }
+  }
 
   async undo() {
     const count = this.state.status?.last_batch_count || 0;

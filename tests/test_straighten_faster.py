@@ -314,3 +314,15 @@ def test_the_whole_library_is_looked_at_again_once(straightener):
 def test_the_whole_library_is_the_default():
     from ninaivu.server.config import Config
     assert Config().straighten_requires_face is False
+
+
+def test_straighten_every_one_waiting_in_one_press(as_admin, app):
+    """The page shows the 200 clearest; one press turns every one waiting."""
+    job = app.config["MV_STRAIGHTEN"]
+    calls = []
+    job.apply = lambda ids=None, floor=0.0, batch=None: calls.append((ids, floor)) or True
+    answer = as_admin.post("/api/straighten/apply", json={"every": True})
+    assert answer.status_code == 200
+    assert calls == [(None, 0.0)]
+    # Without it, nothing chosen and no confidence is still refused.
+    assert as_admin.post("/api/straighten/apply", json={}).status_code == 400

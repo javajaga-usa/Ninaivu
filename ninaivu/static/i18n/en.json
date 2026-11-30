@@ -5587,5 +5587,8 @@
   "about {hours} h left": "about {hours} h left",
   "{count} a minute": "{count} a minute",
   "Photographs arrive sideways when the app that last touched them threw away the camera's note about which way up they go. Ninaivu can find those and put them right across the whole library. A photograph with people in it is turned when their faces agree; one with nobody in it only when the model reads it the same way however it is shown, so pictures with no way up of their own are left alone. It never writes to your original files, and the last batch can always be undone.": "Photographs arrive sideways when the app that last touched them threw away the camera's note about which way up they go. Ninaivu can find those and put them right across the whole library. A photograph with people in it is turned when their faces agree; one with nobody in it only when the model reads it the same way however it is shown, so pictures with no way up of their own are left alone. It never writes to your original files, and the last batch can always be undone.",
-  "{count} could be either way up, with nobody in them, so they were left alone.": "{count} could be either way up, with nobody in them, so they were left alone."
+  "{count} could be either way up, with nobody in them, so they were left alone.": "{count} could be either way up, with nobody in them, so they were left alone.",
+  "Straighten every one waiting": "Straighten every one waiting",
+  "Straighten these {count}": "Straighten these {count}",
+  "Straighten all {count} photographs waiting? The last batch can always be undone.": "Straighten all {count} photographs waiting? The last batch can always be undone."
 }
