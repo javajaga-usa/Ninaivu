@@ -190,7 +190,9 @@ jobs:
   basic-tier:
     name: Basic tier · 2 GB, no GPU
     runs-on: ${{ vars.BASIC_TIER_RUNNER || vars.LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    # It takes about 40 minutes; on 30 Nov 2026, with two runs of main at
+    # once, it was cancelled at 45 in its last part. For a hang, not a slow runner.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

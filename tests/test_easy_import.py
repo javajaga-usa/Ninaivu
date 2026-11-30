@@ -374,12 +374,31 @@ def test_a_stop_does_not_name_parts_that_stopped_after_the_budget():
     assert elapsed < 0.3 + 1.5
 
 
-def test_a_part_left_a_sliver_of_the_budget_is_not_named():
+def test_a_part_left_a_sliver_of_the_budget_is_not_named(monkeypatch):
     """On Windows the scan's wait can end a few milliseconds before the
     budget does; the part asked next had that sliver to stop in, and was
     named as stuck though it stopped a moment later."""
     import types
+    import ninaivu
     from ninaivu import Services
+
+    # The scan's 0.85 s pass on the stop's own clock, at once: a real sleep
+    # that long ran past the whole budget on a busy Apple silicon runner
+    # (30 Nov 2026), and the scan itself was named.
+    class Clock:
+        ahead = 0.0
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+        def monotonic(self):
+            return time.monotonic() + self.ahead
+
+    clock = Clock()
+    monkeypatch.setattr(ninaivu, "time", clock)
+
+    def scan_stops(join=False):
+        clock.ahead += 0.85
 
     # Each other part stops in a moment, but in more than the sliver it is
     # left, so without the fair share it would be named.
@@ -388,10 +407,8 @@ def test_a_part_left_a_sliver_of_the_budget_is_not_named():
                                   restore_stop=lambda: None)
     services = object.__new__(Services)
     # The scan takes most of the budget and leaves the next part less than
-    # FAIR_STOP_SHARE. 0.15 s spare, not 0.02: a busy Mac runner's sleep ran
-    # past 0.3 s, and the scan itself was named.
-    services.scanner = types.SimpleNamespace(stop=lambda join=False: time.sleep(0.85),
-                                             running=False)
+    # FAIR_STOP_SHARE.
+    services.scanner = types.SimpleNamespace(stop=scan_stops, running=False)
     for name in ("straightener", "cloud", "guardian", "backups", "updates", "digest",
                  "disks", "restore_tests", "index_copy", "mirror", "offsite", "repairer",
                  "xmp", "importer", "power", "library_drives"):

@@ -16,6 +16,7 @@ import json
 import sqlite3
 import sys
 import tarfile
+import threading
 import time
 from contextlib import closing
 from pathlib import Path
@@ -181,9 +182,18 @@ def _send(updater, package: Path, digest: str | None = None):
 
 def test_the_secondary_unpacks_it_waits_for_quiet_and_hands_over(tmp_path, older):
     asked = iter([False, False, True])
-    updater, spawned = _updater(older, quiet=lambda: next(asked))
+    # Held until the answer is read: on a busy machine the unpacking thread
+    # had reached "switching" before receive() looked at the stage.
+    answered = threading.Event()
+
+    def quiet():
+        answered.wait(10)
+        return next(asked)
+
+    updater, spawned = _updater(older, quiet=quiet)
     package = _download(tmp_path, "3.0.0")
-    assert _send(updater, package)["stage"] == "unpacking"
+    assert _send(updater, package)["stage"] in ("unpacking", "waiting")
+    answered.set()
     updater.join(10)
     newer = older.path.parent / "Ninaivu-3.0.0-linux-x64-portable"
     assert portable._layout(newer) is not None
