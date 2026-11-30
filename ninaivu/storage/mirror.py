@@ -77,7 +77,6 @@ import json
 import logging
 import os
 import secrets
-import shutil
 import sqlite3
 import stat
 import threading
@@ -242,6 +241,14 @@ def folder_problem(folder: str, roots: list[str], state_dir: Path | str) -> str 
     if not os.access(target, os.W_OK):
         return "Ninaivu cannot write to that folder."
     return None
+
+
+def _same_place(folder: Path, chosen: str) -> bool:
+    """Whether the folder typed or picked (*chosen*) is the copy's own,
+    however it is spelled (a trailing slash, ``~``)."""
+    a = os.path.normcase(os.path.abspath(str(folder)))
+    b = os.path.normcase(os.path.abspath(os.path.expanduser(chosen)))
+    return a == b
 
 
 def _passed_over(name: str) -> bool:
@@ -621,10 +628,7 @@ class Mirror:
         free = None
         there = bool(folder and folder.is_dir()) and not roots_kit.ghost_volume(folder)
         if there:
-            try:
-                free = int(shutil.disk_usage(folder).free)
-            except OSError:
-                free = None
+            free, _total = mirror_place.room(folder, self._on_copy_bytes(conn))
             self._remember_place(conn, folder)
         mount, fstype = self.place(conn)
         away = mirror_place.away(str(folder), mount, fstype) if folder and not there else None
@@ -692,6 +696,12 @@ class Mirror:
                 "SELECT COUNT(*) FROM mirror_copies WHERE origin = ?", (FOUND,)).fetchone()[0]),
         }
 
+    @staticmethod
+    def _on_copy_bytes(conn: sqlite3.Connection) -> int:
+        """The bytes the copy's record says are on its disk."""
+        return int(conn.execute(
+            "SELECT COALESCE(SUM(size), 0) FROM mirror_copies").fetchone()[0])
+
     def place(self, conn: sqlite3.Connection | None = None) -> tuple[str, str]:
         """The mount point and file system type the folder was on when last
         seen, so a share that has gone is still known to be a share."""
@@ -757,11 +767,14 @@ class Mirror:
         needed = int(conn.execute(
             f"SELECT COALESCE(SUM(size), 0) FROM assets WHERE trashed=0 AND root IN ({marks})",
             roots).fetchone()[0])
-        same = str(self.folder or "") == str(folder or "").strip()
+        chosen = str(folder or "").strip()
+        same = bool(chosen) and self.folder is not None and _same_place(self.folder, chosen)
+        on_copy = 0
         if same:
             needed = int(self.status()["owed_bytes"])
+            on_copy = self._on_copy_bytes(conn)
         return mirror_place.describe(
-            folder, roots, self.cfg.state_dir, needed_bytes=needed,
+            folder, roots, self.cfg.state_dir, needed_bytes=needed, on_copy=on_copy,
             problem=folder_problem(folder, roots, self.cfg.state_dir),
             copy_id=self._meta(conn, "copy_id"),
             library_here=self.library_here(Path(str(folder or "")).expanduser())
@@ -941,6 +954,9 @@ class Mirror:
             self._choose_layout(conn, target)
             self._follow_moves(conn)
             self._listings = {}
+            # What the record says is on the disk already: a share that says
+            # it is smaller than that is not believed about its free space.
+            self._on_copy = self._on_copy_bytes(conn)
             fstype = self.fstype or fit.filesystem_of(target)
             self._family = fit.family_of(fstype)
             self._set_meta(conn, "filesystem", fstype or "")
@@ -1487,7 +1503,8 @@ class Mirror:
             # left exactly where it is, and the library's goes beside it.
             stored = self._free_name(conn, target, root, dest.relative_to(target).as_posix())
             dest = target / Path(*stored.split("/"))
-        if shutil.disk_usage(target).free < before.st_size + RESERVE:
+        free, _total = mirror_place.room(target, getattr(self, "_on_copy", 0))
+        if free is not None and free < before.st_size + RESERVE:
             raise OSError(28, "no room left on the second copy's disk")
         partial = dest.with_name(dest.name + ".ninaivu-part")
         digest = hashlib.sha256()

@@ -77,6 +77,41 @@ def test_too_little_room_is_said(house, monkeypatch):
     assert about["short_of_room"] is True
 
 
+def _says(monkeypatch, total, free):
+    class Usage:
+        pass
+    Usage.total, Usage.free, Usage.used = total, free, total - free
+    monkeypatch.setattr(mirror_place.shutil, "disk_usage", lambda path: Usage)
+
+
+def test_a_share_that_says_it_holds_64_kb_is_not_believed(house, monkeypatch):
+    # A router's SMB server said its 12 TB disk was 64 KB, all of it free.
+    _says(monkeypatch, 65536, 65536)
+    about = house["client"].get("/api/mirror/folder").get_json()
+    assert about["free_bytes"] is None and about["short_of_room"] is False
+    status = _run(house)
+    assert not status.get("error") and status["copied_this_run"] == status["files"]
+    assert status["free_bytes"] is None and status["short_of_room"] is False
+
+
+def test_a_disk_said_to_be_smaller_than_the_copy_on_it_is_not_believed(house, monkeypatch):
+    _run(house)
+    on_copy = mirror_mod.Mirror._on_copy_bytes(house["mirror"]._db())  # noqa: SLF001
+    assert on_copy > 2
+    _says(monkeypatch, on_copy - 1, 1)
+    status = house["mirror"].status()
+    assert status["free_bytes"] is None and status["short_of_room"] is False
+    about = house["client"].get("/api/mirror/folder").get_json()
+    assert about["free_bytes"] is None and about["short_of_room"] is False
+
+
+def test_the_copys_own_folder_typed_with_a_slash_is_still_its_own(house):
+    _run(house)
+    folder = house["mirror"].folder
+    about = house["client"].get(f"/api/mirror/folder?path={folder}/").get_json()
+    assert about["holds"] == "this" and about["needed_bytes"] == 0
+
+
 def test_a_share_that_is_not_connected_is_called_one(house, monkeypatch, tmp_path):
     mount = tmp_path / "n300"
     folder = mount / "Ninaivu"
