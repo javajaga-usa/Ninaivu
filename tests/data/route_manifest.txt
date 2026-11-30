@@ -747,6 +747,10 @@ admin | GET                  | /api/then-and-now/today | guest | reads | - | api
 home  | GET                  | /api/then-and-now/today | guest | reads | - | api.then_and_now_today | then_and_now
 admin | GET                  | /api/thumb/<int:asset_id> | guest | reads | - | api.thumb | -
 home  | GET                  | /api/thumb/<int:asset_id> | guest | reads | - | api.thumb | -
+admin | GET                  | /api/thumbs/index | guest | reads | - | api.thumb_store_index | -
+home  | GET                  | /api/thumbs/index | guest | reads | - | api.thumb_store_index | -
+admin | GET                  | /api/thumbs/pack | guest | reads | - | api.thumb_store_pack | -
+home  | GET                  | /api/thumbs/pack | guest | reads | - | api.thumb_store_pack | -
 admin | GET                  | /api/timeline | guest | reads | - | api.timeline | -
 home  | GET                  | /api/timeline | guest | reads | - | api.timeline | -
 admin | POST                 | /api/upload | family | writes | same origin | api.upload_files | -

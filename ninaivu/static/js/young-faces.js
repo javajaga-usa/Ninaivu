@@ -94,7 +94,9 @@ async function openPhoto(id) {
 }
 
 function linkFor(url) {
-  return new URL(url, window.location.origin).href;
+  // The Mac app shows the family app through a helper on this computer, so
+  // a link to send names the server it stands in for (installers/macos/viewer).
+  return new URL(url, window.ninaivuLinkOrigin || window.location.origin).href;
 }
 
 /** A "Who is this?" link for *faces*, shown in *box* to copy or send. */

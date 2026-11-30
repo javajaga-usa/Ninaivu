@@ -101,6 +101,8 @@ OPEN: dict[str, tuple[str, str]] = {
     "api.memories_on_this_day": ("guest", GATE),
     "api.thumb": ("guest", GATE),
     "api.placeholders_for": ("guest", GATE),
+    "api.thumb_store_index": ("guest", GATE),
+    "api.thumb_store_pack": ("guest", GATE),
     "api.still_preview": ("guest", GATE),
     "api.original": ("guest", GATE),
     "api.live_video": ("guest", GATE),

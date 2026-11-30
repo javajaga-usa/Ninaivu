@@ -35,7 +35,9 @@ export function wire() {
     try {
       const res = await api.createShare(scope, target.id, expiry, pwd);
       if (version !== shareVersion || shareTargetItem !== target || $('#share-modal').hidden) return;
-      const fullUrl = `${window.location.origin}${res.share_url}`;
+      // In the Mac app the page comes through a helper on this computer; a link
+      // to send has to name the server itself (installers/macos/viewer).
+      const fullUrl = `${window.ninaivuLinkOrigin || window.location.origin}${res.share_url}`;
       $('#share-url-text').value = fullUrl;
       $('#share-link-result').hidden = false;
       $('#share-native-btn').hidden = !navigator.share
