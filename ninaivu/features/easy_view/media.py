@@ -28,7 +28,7 @@ MOST_NAMES = 4
 MAX_CAPTION = 280
 
 #: Where a date comes from that says nothing about when it was taken.
-_FILE_DATES = ("mtime", "created", "none", "")
+_FILE_DATES = ("mtime", "created", "none", "", "estimated")
 
 _MONTHS = {
     "en": ("January", "February", "March", "April", "May", "June", "July",

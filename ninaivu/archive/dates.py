@@ -400,6 +400,12 @@ _NAME_DATE = re.compile(
     r'(?:[-_. T]?([01]\d|2[0-3])[-_.:]?([0-5]\d)[-_.:]?([0-5]\d))?(?!\d)')
 
 
+#: Facebook's saved pictures are named after the moment they were saved, in
+#: milliseconds since 1970: ``FB_IMG_1589090906747.jpg`` is 10 May 2020. Only
+#: behind this prefix: thirteen digits anywhere else are as likely a counter.
+_EPOCH_NAME = re.compile(r'^FB_IMG_(1\d{12})(?!\d)', re.IGNORECASE)
+
+
 def filename_date(name) -> datetime | None:
     """A date (and time, when present) written in a filename, or None.
 
@@ -408,7 +414,11 @@ def filename_date(name) -> datetime | None:
     required, with one separator style throughout, so a counter such as
     ``DSC_2012`` or ``P1000123`` is never mistaken for a date.
     """
-    match = _NAME_DATE.search(os.path.basename(os.fspath(name)))
+    base = os.path.basename(os.fspath(name))
+    epoch = _EPOCH_NAME.match(base)
+    if epoch:
+        return _from_timestamp(int(epoch.group(1)) / 1000.0, MIN_FS_YEAR)
+    match = _NAME_DATE.search(base)
     if not match:
         return None
     y, _sep, mo, d, h, mi, s = match.groups()

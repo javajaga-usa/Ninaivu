@@ -92,7 +92,7 @@ PHOTOS = 6
 MIN_BY_DATE = 4
 #: A date the camera did not record (the file's own times) can be the day it
 #: was copied, and is no evidence of a festival.
-_GUESSED = {"mtime", "created", "none", ""}
+_GUESSED = {"mtime", "created", "none", "", "estimated"}
 
 #: A check that scores photographs for a festival: given the festival's key
 #: and some asset ids, how much more each looks like the festival than like
