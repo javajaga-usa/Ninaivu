@@ -136,6 +136,9 @@ markers = [
     # Opens a real Tk window: run in a process of its own (tests/conftest.py).
     # A second Tk root in one process crashed Tk 9.1 natively (audit D1).
     "fresh_process: run this test alone in a new Python process",
+    # Straightening's four-way check is real here, not taken as agreeing
+    # (tests/conftest.py `_a_turn_reads_the_same_every_way`).
+    "real_agreement: orientnet.agrees_all_ways is not stubbed",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning",

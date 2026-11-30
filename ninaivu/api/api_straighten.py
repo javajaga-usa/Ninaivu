@@ -201,12 +201,15 @@ def straighten_undo():
         batch = int(batch) if batch else None
     except (TypeError, ValueError, OverflowError):
         abort(400, description="batch must be a number.")
-    result = _straightener().undo(batch)
+    # In the background, with its progress on this page, and carried on after
+    # a restart: a batch of thousands put back inside the request held the
+    # page for minutes.
+    result = _straightener().undo_in_background(batch)
     if result.get("busy"):
         return jsonify({"error": "Wait until the photographs being looked at or turned "
                                  "are finished, or press Stop, then undo."}), 409
     auth.audit(_conn(), current_user().id, "straighten_undo",
-               f"batch {result.get('batch')}: {result.get('restored')} restored")
+               f"batch {result.get('batch')}: {result.get('count', 0)} to put back")
     return jsonify({"ok": True, **result})
 
 

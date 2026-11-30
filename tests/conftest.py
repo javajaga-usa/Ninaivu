@@ -98,6 +98,18 @@ def _feature_models_are_here(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _a_turn_reads_the_same_every_way(monkeypatch, request):
+    """The straightening tests hand the survey a model that always says the
+    same turn, which no real photograph does when shown turned each way
+    (orientnet.agrees_all_ways): taken as agreeing. The check itself is
+    tested with a model that turns with the picture (test_straighten_faster)."""
+    if request.node.get_closest_marker("real_agreement"):
+        return
+    from ninaivu.media import orientnet
+    monkeypatch.setattr(orientnet, "agrees_all_ways", lambda img, rotation, models_dir=None: True)
+
+
+@pytest.fixture(autouse=True)
 def _sign_in_limits_start_empty():
     """Rate limits and PIN lockouts are process-wide; one test's guesses must
     not pause the next test's profile."""
