@@ -338,3 +338,91 @@ def test_a_look_runs_in_the_background(old_library, as_admin, people):
     state = as_admin.get("/api/old-dates").get_json()
     assert not state["progress"]["running"] and not state["progress"]["error"]
     assert state["progress"]["summary"]["found"] >= 2
+
+
+# -- faces and looks, from vectors already in the index --------------------------------------
+
+def _unit(np, seed, dim, near=None, amount=0.15):
+    rng = np.random.default_rng(seed)
+    v = rng.normal(size=dim).astype("float32")
+    if near is not None:
+        v = near + amount * v / np.linalg.norm(v)
+    return (v / np.linalg.norm(v)).astype("float32")
+
+
+def test_a_named_face_is_placed_by_the_dated_faces_it_is_closest_to(scanned):
+    import numpy as np
+    from ninaivu.models.faces import engine as faces_mod
+    from ninaivu.storage import db
+    _, conn, _ = scanned
+    dim = faces_mod.embed_dim_of(db.face_model_in_use(conn))
+    pid = conn.execute("INSERT INTO people_clusters(name, created_at) VALUES ('Kavi', 0)").lastrowid
+    child, adult = _unit(np, 1, dim), _unit(np, 2, dim)
+    known, asked = [], []
+    for n in range(12):
+        young = n < 6
+        aid = conn.execute(
+            "INSERT INTO assets(root, rel_path, filename, kind, date_key, date_source) "
+            "VALUES ('/r', ?, ?, 'picture', ?, 'exif')",
+            (f"k{n}.jpg", f"k{n}.jpg", "2009-06-01" if young else "2021-06-01")).lastrowid
+        vector = _unit(np, 10 + n, dim, near=child if young else adult)
+        conn.execute("INSERT INTO faces(asset_id, person_id, source, bbox, embedding) "
+                     "VALUES (?, ?, 'confirmed', '[]', ?)", (aid, pid, vector.tobytes()))
+        known.append(item(aid, f"k{n}.jpg", "2009-06-01" if young else "2021-06-01", "exif"))
+    aid = conn.execute("INSERT INTO assets(root, rel_path, filename, kind, date_key, date_source) "
+                       "VALUES ('/r', 'u.jpg', 'u.jpg', 'picture', '2024-03-01', 'mtime')").lastrowid
+    conn.execute("INSERT INTO faces(asset_id, person_id, source, bbox, embedding) "
+                 "VALUES (?, ?, 'auto', '[]', ?)", (aid, pid, _unit(np, 99, dim, near=child).tobytes()))
+    conn.commit()
+    from ninaivu.features.then_and_now import storage as born_store
+    born_store.set_born(conn, pid, 2005)
+    asked = [item(aid, "u.jpg")]
+    born = media.faces(conn, known, asked, lambda: False)
+    found = asked[0].evidence[0]
+    assert found.method == "faces" and found.year == 2009 and found.args["name"] == "Kavi"
+    assert born[aid] == [("Kavi", 2005)]
+
+
+def test_a_picture_is_placed_by_the_dated_pictures_it_looks_like(scanned):
+    import numpy as np
+    _, conn, _ = scanned
+    dim = 16
+    old, new = _unit(np, 1, dim), _unit(np, 2, dim)
+    known = []
+    for n in range(40):
+        early = n % 2 == 0
+        key = "2004-08-01" if early else "2020-08-01"
+        aid = conn.execute("INSERT INTO assets(root, rel_path, filename, kind, date_key, date_source) "
+                           "VALUES ('/r', ?, ?, 'picture', ?, 'exif')", (f"l{n}", f"l{n}", key)).lastrowid
+        conn.execute("INSERT INTO embeddings(asset_id, model, dim, vector) VALUES (?, 'm', ?, ?)",
+                     (aid, dim, _unit(np, 50 + n, dim, near=old if early else new, amount=0.1).tobytes()))
+        known.append(item(aid, f"l{n}", key, "exif"))
+    aid = conn.execute("INSERT INTO assets(root, rel_path, filename, kind, date_key, date_source) "
+                       "VALUES ('/r', 'q', 'q', 'picture', '2024-03-01', 'mtime')").lastrowid
+    conn.execute("INSERT INTO embeddings(asset_id, model, dim, vector) VALUES (?, 'm', ?, ?)",
+                 (aid, dim, _unit(np, 7, dim, near=old, amount=0.1).tobytes()))
+    conn.commit()
+    asked = [item(aid, "q")]
+
+    class Engine:
+        model_id = "m"
+
+        def embed_texts(self, texts):
+            # The 1960s prompt points the way the picture does.
+            return np.vstack([old if "1960s" in t else _unit(np, 300 + i, dim)
+                              for i, t in enumerate(texts)])
+
+    media.looks(conn, known, asked, Engine(), lambda: False, lambda v, m: None)
+    by = {e.method: e for e in asked[0].evidence}
+    assert by["look"].year == 2004 and by["look"].precision == "year"
+    assert by["era"].precision == "decade" and by["era"].span() == (1960, 1969)
+
+
+def test_a_scan_takes_a_raws_date_from_the_raw_when_its_preview_has_none(tmp_path, monkeypatch):
+    path = tmp_path / "_MG_3813.CR2"
+    path.write_bytes(tiff_bytes())
+    monkeypatch.setattr(media_mod, "open_raw", lambda p, edge=None: Image.new("RGB", (800, 600)))
+    img, _ = media_mod.open_for_index(path, 640)
+    found = img.info[media_mod.INDEX_EXIF]
+    assert found["camera"] == "Canon EOS 77D"
+    assert datetime.fromtimestamp(found["captured_at"]).date() == date(2018, 7, 15)

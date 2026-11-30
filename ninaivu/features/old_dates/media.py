@@ -58,6 +58,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from ...archive import dates as capture_dates
+from ...words import said
 
 log = logging.getLogger(__name__)
 
@@ -107,6 +108,22 @@ _LAYOUT = re.compile(r"^(?:19|20)\d{2}$|^(?:0?[1-9]|1[0-2])$|^(?:0?[1-9]|[12]\d|
 _COUNTER_WORDS = {"img", "dsc", "dscn", "dscf", "pict", "p", "sam", "mvi", "mg", "_mg", "scan",
                   "image", "photo", "pic", "dcp", "cimg", "hpim", "imag", "pxl", "vid", "mov",
                   "dji", "gopr", "wp", "kimg", "file", "scan_", "dsci", "sdc", "cam", "img_e"}
+
+
+#: Why a date was offered, in the console's words (``i18n.t`` fills them in).
+SAID_SAME = said("The same picture is in the library, dated {date}.")
+SAID_DECADE_NAME = said("Its folder says the {decade}s: {name}")
+SAID_YEAR_NAME = said("Its name says {year}: {name}")
+SAID_TWIN = said("Another file numbered {number} by the camera was taken on {date}.")
+SAID_BETWEEN = said("The camera numbered it between {first} ({before}) and {last} ({after}).")
+SAID_CAMERA = said("Every dated photograph from the {camera} was taken {start} to {end}.")
+SAID_FACES = said("{name} looks as they do in photographs from about {year}.")
+SAID_LOOK_YEAR = said("It looks most like photographs from about {year}.")
+SAID_LOOK_DECADE = said("It looks most like photographs from the {decade}s.")
+SAID_ERA = said("It looks like a photograph from the {decade}s.")
+SAID_BORN = said("{name} was born in {year}.")
+SAID_PILE = said("{count} photographs share its date now: probably the day they were copied.")
+SAID_RUN = said("It is numbered in a run with {count} photographs placed in about {year}.")
 
 
 @dataclass
@@ -373,7 +390,7 @@ def same_picture(known: list[Item], asked: list[Item]) -> None:
         first = date.fromordinal(min(days))
         item.evidence.append(Evidence(
             "same", first, "day", 0.95,
-            "The same picture is in the library, dated {date}.", {"date": first.isoformat()}))
+            SAID_SAME, {"date": first.isoformat()}))
 
 
 def names(asked: list[Item]) -> None:
@@ -387,11 +404,11 @@ def names(asked: list[Item]) -> None:
         in_file = where in (item.filename, os.path.basename(item.source_path or ""))
         if kind == "decade":
             item.evidence.append(Evidence("name", decade_day(year), "decade", 0.6,
-                                          "Its folder says the {decade}s: {name}",
+                                          SAID_DECADE_NAME,
                                           {"decade": year, "name": where}))
         else:
             item.evidence.append(Evidence("name", year_day(year), "year", 0.85 if in_file else 0.8,
-                                          "Its name says {year}: {name}",
+                                          SAID_YEAR_NAME,
                                           {"year": year, "name": where}))
 
 
@@ -421,7 +438,7 @@ def counters(known: list[Item], asked: list[Item]) -> None:
             day = date.fromordinal(min(same))
             item.evidence.append(Evidence(
                 "counter", day, "day", 0.9,
-                "Another file numbered {number} by the camera was taken on {date}.",
+                SAID_TWIN,
                 {"number": number, "date": day.isoformat()}))
             continue
         if not below or not above:
@@ -436,7 +453,7 @@ def counters(known: list[Item], asked: list[Item]) -> None:
             ("month", 0.75) if spread <= 31 else ("month", 0.65)
         item.evidence.append(Evidence(
             "counter", date.fromordinal(guess), precision, confidence,
-            "The camera numbered it between {first} ({before}) and {last} ({after}).",
+            SAID_BETWEEN,
             {"first": n0, "last": n1, "before": date.fromordinal(d0).isoformat(),
              "after": date.fromordinal(d1).isoformat()}))
 
@@ -460,8 +477,8 @@ def camera_years(known: list[Item]) -> dict[str, tuple[int, int, int]]:
         if len(found) < CAMERA_MIN:
             continue
         found.sort()
-        pick = lambda share: found[min(len(found) - 1, int(share * len(found)))]  # noqa: E731
-        spans[camera] = (pick(0.05), pick(0.5), pick(0.95))
+        spans[camera] = tuple(found[min(len(found) - 1, int(share * len(found)))]
+                              for share in (0.05, 0.5, 0.95))
     return spans
 
 
@@ -473,7 +490,7 @@ def cameras(spans: dict[str, tuple[int, int, int]], asked: list[Item]) -> None:
             continue
         item.evidence.append(Evidence(
             "camera", year_day(span[1]), "year", 0.55,
-            "Every dated photograph from the {camera} was taken {start} to {end}.",
+            SAID_CAMERA,
             {"camera": item.camera, "start": span[0], "end": span[2]}))
 
 
@@ -547,7 +564,7 @@ def faces(conn: sqlite3.Connection, known: list[Item], asked: list[Item],
         best = max(usable, key=lambda g: g[2])
         looked[asset_id].evidence.append(Evidence(
             "faces", year_day(year), "year", confidence,
-            "{name} looks as they do in photographs from about {year}.",
+            SAID_FACES,
             {"name": best[3], "year": year}))
     return people_born
 
@@ -624,12 +641,12 @@ def looks(conn: sqlite3.Connection, known: list[Item], asked: list[Item], engine
                 confidence = min(0.55, 0.2 + 0.35 * agree)
                 if agree >= 0.5:
                     evidence = Evidence("look", year_day(median), "year", confidence,
-                                        "It looks most like photographs from about {year}.",
+                                        SAID_LOOK_YEAR,
                                         {"year": median})
                 else:
                     decade = median - median % 10
                     evidence = Evidence("look", decade_day(decade), "decade", confidence * 0.8,
-                                        "It looks most like photographs from the {decade}s.",
+                                        SAID_LOOK_DECADE,
                                         {"decade": decade})
                 asked_ids[asset_id].evidence.append(evidence)
         if eras is not None:
@@ -645,7 +662,7 @@ def looks(conn: sqlite3.Connection, known: list[Item], asked: list[Item], engine
                 chance = float(chances[row, pick])
                 asked_ids[asset_id].evidence.append(Evidence(
                     "era", decade_day(decade), "decade", min(0.45, 0.15 + 0.3 * chance),
-                    "It looks like a photograph from the {decade}s.", {"decade": decade}))
+                    SAID_ERA, {"decade": decade}))
         progress(min(start + LOOK_CHUNK, len(cand_ids)), len(cand_ids))
 
 
@@ -687,11 +704,10 @@ def decide(item: Item, born: list[tuple[str, int]], *, pile: bool) -> dict[str, 
     reasons = [e.reason() for e in usable[:4]]
     if born:
         name, year = max(born, key=lambda b: b[1])
-        reasons.append({"method": "born", "text": "{name} was born in {year}.",
+        reasons.append({"method": "born", "text": SAID_BORN,
                         "args": {"name": name, "year": year}})
     if pile:
-        reasons.append({"method": "pile", "text": "{count} photographs share its date now: "
-                        "probably the day they were copied.", "args": {"count": pile}})
+        reasons.append({"method": "pile", "text": SAID_PILE, "args": {"count": pile}})
     return {"asset_id": item.id, "date_key": day.isoformat(),
             "captured_at": capture_dates.to_timestamp(datetime.combine(day, datetime.min.time())),
             "precision": best.precision, "confidence": confidence, "method": best.method,
@@ -744,11 +760,9 @@ def _spread(run: list[Item], decided: dict[int, dict[str, Any]], piles: Counter)
             "asset_id": item.id, "date_key": day.isoformat(),
             "captured_at": capture_dates.to_timestamp(datetime.combine(day, datetime.min.time())),
             "precision": "year", "confidence": confidence, "method": "run",
-            "reasons": [{"method": "run", "text": "It is numbered in a run with {count} "
-                         "photographs placed in about {year}.",
+            "reasons": [{"method": "run", "text": SAID_RUN,
                          "args": {"count": len(placed), "year": middle}},
-                        {"method": "pile", "text": "{count} photographs share its date now: "
-                         "probably the day they were copied.",
+                        {"method": "pile", "text": SAID_PILE,
                          "args": {"count": piles[item.date_key]}}],
             "was_date_key": item.date_key, "was_captured_at": item.captured_at,
             "was_source": item.date_source}

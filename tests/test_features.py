@@ -243,8 +243,9 @@ def test_each_features_routes_are_on_the_blueprints_it_names(apps):
     for feature in features.registry():
         for face, app in apps.items():
             found = features.endpoints(app, feature)
-            if not feature.routes:
-                assert found == []
+            if not feature.routes or face not in feature.blueprints:
+                # A console-only feature (old_dates) has no routes on the family app.
+                assert found == [], (feature.name, face)
                 continue
             assert found, (feature.name, face)
             blueprints = {endpoint.split(".", 1)[0] for endpoint in found}

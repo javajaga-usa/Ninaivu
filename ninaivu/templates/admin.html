@@ -111,6 +111,7 @@
       <button role="tab" data-tab="uploads" data-group="queues" aria-selected="false" id="uploads-tab" hidden><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span class="tab-label" data-i18n="Uploads">Uploads</span><span class="tab-count" id="uploads-count" hidden></span></button>
       <button role="tab" data-tab="screening" data-group="queues" aria-selected="false" hidden><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg><span class="tab-label" data-i18n="Screening">Screening</span><span class="tab-count" id="screening-count" hidden></span></button>
       <button role="tab" data-tab="straighten" data-group="queues" aria-selected="false" hidden><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg><span class="tab-label" data-i18n="Straighten">Straighten</span><span class="tab-count" hidden></span></button>
+      <button role="tab" data-tab="old-dates" data-group="queues" aria-selected="false" hidden><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M9 14.5h.01M12 14.5h.01M15 14.5h.01"/></svg><span class="tab-label" data-i18n="Dates">Dates</span><span class="tab-count" hidden></span></button>
       <span class="tab-group-label" aria-hidden="true" data-i18n="People & access">People &amp; access</span>
       <button role="tab" data-tab="people" data-group="people" aria-selected="false" hidden><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5.2a3.5 3.5 0 0 1 0 6.6M18.5 14.5A6.5 6.5 0 0 1 21.5 20"/></svg><span class="tab-label" data-i18n="People">People</span><span class="tab-count" hidden></span></button>
       <button role="tab" data-tab="visibility" data-group="people" aria-selected="false" hidden><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg><span class="tab-label" data-i18n="Visibility">Visibility</span></button>
@@ -470,6 +471,40 @@
         <button class="btn primary" id="st-apply" data-i18n="Straighten them">Straighten them</button>
       </div>
       <div class="st-grid" id="st-grid"></div>
+    </div>
+  </section>
+
+  <section class="panel" data-panel="old-dates">
+    <div class="block">
+      <h2 data-i18n="Dates for old photographs">Dates for old photographs</h2>
+      <p class="hint" data-i18n="A photograph with no camera date shows under its file's date, which is often the day it was copied. Ninaivu can work out a better date on this computer: from a copy of the same picture, a year in its name, the photographs the camera numbered either side of it, the years its camera was used, the people in it and how it looks. Nothing changes until you accept a date. Your files and folders are never touched; an accepted date is kept in the index, marked as estimated, and can be undone.">
+        A photograph with no camera date shows under its file's date, which is
+        often the day it was copied. Ninaivu can work out a better date on this
+        computer: from a copy of the same picture, a year in its name, the
+        photographs the camera numbered either side of it, the years its camera
+        was used, the people in it and how it looks. Nothing changes until you
+        accept a date. Your files and folders are never touched; an accepted
+        date is kept in the index, marked as estimated, and can be undone.
+      </p>
+      <div id="od-status"></div>
+      <div class="row">
+        <button class="btn primary" id="od-look" data-i18n="Look for dates">Look for dates</button>
+        <button class="btn ghost" id="od-again" data-i18n="Offer turned-down dates again">Offer turned-down dates again</button>
+      </div>
+    </div>
+    <div class="block">
+      <div class="row od-bar" role="tablist">
+        <button class="btn ghost od-state active" data-state="waiting" data-i18n="Waiting">Waiting</button>
+        <button class="btn ghost od-state" data-state="accepted" data-i18n="Accepted">Accepted</button>
+        <button class="btn ghost od-state" data-state="declined" data-i18n="Turned down">Turned down</button>
+        <span class="hint" id="od-count"></span>
+      </div>
+      <div class="row od-bar" id="od-bulk">
+        <button class="btn" id="od-accept-sure" data-i18n="Accept every date 80% sure or more">Accept every date 80% sure or more</button>
+        <button class="btn ghost" id="od-undo-all" hidden data-i18n="Undo every accepted date">Undo every accepted date</button>
+      </div>
+      <div class="st-grid od-grid" id="od-grid"></div>
+      <div class="row"><button class="btn ghost" id="od-more" hidden data-i18n="Show more">Show more</button></div>
     </div>
   </section>
 
