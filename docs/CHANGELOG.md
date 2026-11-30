@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The sign-in card keeps its icon while the server is away.** When the server stopped, the console's sign-in card said "Ninaivu is offline. Reconnecting automatically…" beside a broken picture where the icon should be: the card asked for the icon at a different address from the page's header, and with no server there was nothing to fetch. It now shows the icon the page already has, and shows none rather than a broken picture if even that is missing. The family app's sign-in card does the same. `tests/test_app_images.py` keeps it.
+
 ## 5.3.3 — 30 November 2026
 
 - **A share that says it is 64 KB is no longer believed about its room.** The second copy on a router's SMB share (ksmbd on a Linksys MX5300, mounted at `/Volumes/drives`) said "64 KB free of 64 KB; the copy needs about 2.3 TB more" and "There is not room for the whole copy there" in red, while 2 TB of the copy sat on that disk and the copy carried on at 97%. The share told macOS its 12 TB disk held 64 KB, all of it free, and Ninaivu took that as it was; each file the copy went to write would also have been refused for want of room. Free space is now taken as not known when a disk says it is smaller than what the copy's record already has on it, says more is free than there is, or says a disk under a gigabyte has nothing on it; the page then says the disk does not say how much room it has, and the copy writes on and stops, as before, when a write is really refused because the disk is full. The copy's own folder typed with a trailing slash or `~` is also known as its own, so the page says what is still owed rather than the whole library. `tests/test_second_copy_place.py` keeps both.
