@@ -80,3 +80,11 @@ def test_empty_page_picture_has_a_badge_for_each_reason():
     # Drawn in the theme's colours, so it follows light and dark.
     art = html[html.index('class="empty-art empty-art-default"'):html.index('class="empty-art empty-art-offline"')]
     assert "#" not in re.sub(r"url\(#[\w-]+\)|id=\"[\w-]+\"", "", art).replace("<!--", "")
+
+
+def test_sign_in_card_icon_needs_no_server():
+    # The card is what shows when the server has stopped (admin.js), so its
+    # icon is the one the page already holds, and never a broken picture.
+    accounts = (STATIC / "js" / "accounts.js").read_text(encoding="utf-8")
+    assert "img.brand-mark, img.boot-mark" in accounts
+    assert "mark.onerror" in accounts

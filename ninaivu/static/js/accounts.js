@@ -211,7 +211,17 @@ export class Gate {
     const brand = el('div', 'gate-brand');
     // The app's own icon, in the console's colour on the console.
     const mark = el('img', 'gate-mark');
-    mark.src = this.state?.face === 'admin' ? '/static/icons/admin/mark.svg' : '/static/icons/mark.svg';
+    const plain = this.state?.face === 'admin' ? '/static/icons/admin/mark.svg' : '/static/icons/mark.svg';
+    // The very picture the page's own header already loaded, at its stamped
+    // address, when there is one: the browser shows it from what it holds.
+    // The card is also what is shown when the server has stopped, and the
+    // plain address asked for then could not be fetched, leaving a broken
+    // picture beside the name. Failing even that, no picture at all.
+    const shown = [...document.querySelectorAll('img.brand-mark, img.boot-mark')]
+      .find((img) => img.complete && img.naturalWidth > 0
+        && new URL(img.src, location.href).pathname === plain);
+    mark.src = shown ? shown.src : plain;
+    mark.onerror = () => { mark.style.display = 'none'; };
     mark.alt = '';
     mark.width = mark.height = 40;
     brand.appendChild(mark);
