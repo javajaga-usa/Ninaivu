@@ -1059,9 +1059,10 @@ body.admin .ios-install-banner {
    and the card's own buttons. */
 .od-bar { align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
 .od-state.active { border-color: var(--accent, #e8833a); color: var(--accent, #e8833a); }
-.od-card { cursor: default; }
+.od-card { cursor: default; background: var(--surface-2); border-color: var(--border); color: var(--text); }
 .od-date { font-size: 0.95rem; }
-.od-why { margin: 4px 0 0; padding-left: 16px; font-size: 0.76rem; color: var(--muted, #9aa1ad); }
+.od-why { margin: 4px 0 0; padding-left: 16px; font-size: 0.76rem; color: var(--text-2); }
+.od-card .st-conf { color: var(--text-3); }
 .od-why li + li { margin-top: 2px; }
 .od-actions { gap: 6px; margin-top: auto; }
 

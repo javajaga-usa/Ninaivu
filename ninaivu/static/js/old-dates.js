@@ -140,8 +140,6 @@ export class OldDatesPanel {
     });
     const count = $('#od-count');
     if (count) count.textContent = line;
-    const tab = document.querySelector('#tabs [data-tab="old-dates"] .tab-count');
-    if (tab) { tab.textContent = counts.waiting || ''; tab.hidden = !counts.waiting; }
     const sure = $('#od-accept-sure');
     if (sure) sure.hidden = this.state !== 'waiting' || !counts.waiting;
     const undo = $('#od-undo-all');
