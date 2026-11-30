@@ -79,7 +79,8 @@ export function openAskFamily({ toast = () => {}, familyUrl = null, tab = 'ask',
   modal.addEventListener('click', (event) => { if (event.target === modal) shut(); });
 
   const linkFor = (path) => {
-    const base = (familyUrl ? familyUrl() : window.location.origin) || window.location.origin;
+    const here = window.ninaivuLinkOrigin || window.location.origin;   // the Mac app: the server's own address
+    const base = (familyUrl ? familyUrl() : here) || here;
     return `${base.replace(/\/+$/, '')}${path}`;
   };
 

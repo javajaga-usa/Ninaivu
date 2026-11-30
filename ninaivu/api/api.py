@@ -3951,6 +3951,8 @@ from . import api_private                                           # noqa: E402
 from . import api_duplicates                                        # noqa: E402,F401
 # Blurred previews for the gallery's tiles, a few hundred at a time.
 from . import api_placeholders                                      # noqa: E402,F401
+# Thumbnails in bulk for the Mac app's own store of them.
+from . import api_thumb_store                                       # noqa: E402,F401
 # Sent for screening: family members flag items, an administrator decides.
 _feature("screening")
 
