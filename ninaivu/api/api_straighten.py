@@ -172,14 +172,17 @@ def straighten_apply():
     # answer "started" and then match no proposal at all.
     if not math.isfinite(floor) or not 0 <= floor <= 1:
         return jsonify({"error": "A confidence is a number from 0 to 1."}), 400
-    if not ids and floor <= 0:
+    # "every": every photograph waiting, not only the ones the page shows
+    # (it shows the 200 clearest), in one press.
+    every = bool(data.get("every"))
+    if not ids and floor <= 0 and not every:
         return jsonify({"error": "Choose photographs, or a confidence to "
                                  "apply above."}), 400
-    started = _straightener().apply(ids or None, floor)
+    started = _straightener().apply(None if every else (ids or None), floor)
     if not started:
         return jsonify({"error": "A straightening pass is already running."}), 409
     auth.audit(_conn(), current_user().id, "straighten_apply",
-               f"{len(ids) or 'all'} above {floor}")
+               f"{'every one waiting' if every else (len(ids) or 'all')} above {floor}")
     return jsonify({"ok": True, "started": True})
 
 
