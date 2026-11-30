@@ -211,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func askForServer(first: Bool) -> URL? {
         let alert = NSAlert()
         alert.messageText = first ? "Where is your Ninaivu?" : "Change server"
-        alert.informativeText = "The family app's address, as you would type it in a browser: for example http://192.168.1.20, http://studio.local:8080 or https://studio.tail1234.ts.net."
+        alert.informativeText = "The family app's address, as you would type it in a browser: for example 192.168.1.20, https://studio.local or https://studio.tail1234.ts.net. Typed without http:// or https://, the Viewer tries both."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         field.placeholderString = "http://192.168.1.20"
         field.stringValue = Settings.serverURL?.absoluteString ?? ""
@@ -221,10 +221,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         alert.window.initialFirstResponder = field
         NSApp.activate(ignoringOtherApps: true)
         while alert.runModal() == .alertFirstButtonReturn {
-            if let url = Settings.normalised(field.stringValue) { return url }
+            if let url = Settings.normalised(field.stringValue) { return reachable(url, typed: field.stringValue) }
             alert.informativeText = "That is not an address Ninaivu Viewer can open. Type it as http://… or https://…"
         }
         return nil
+    }
+
+    /// The address as typed, or its HTTPS twin when only that answers: a
+    /// server with HTTPS on answers plain HTTP on the same port with nothing
+    /// at all, and "studio.local:3000" typed bare reads as http://.
+    private func reachable(_ url: URL, typed: String) -> URL {
+        guard url.scheme == "http", !typed.lowercased().hasPrefix("http://"),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        parts.scheme = "https"
+        guard let secure = parts.url else { return url }
+        if answers(url) { return url }
+        return answers(secure) ? secure : url
+    }
+
+    private func answers(_ url: URL) -> Bool {
+        guard let probe = URL(string: url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/api/auth/state") else {
+            return false
+        }
+        var request = URLRequest(url: probe, timeoutInterval: 5)
+        request.httpShouldHandleCookies = false
+        let done = DispatchSemaphore(value: 0)
+        var ok = false
+        URLSession.shared.dataTask(with: request) { _, response, _ in
+            ok = response is HTTPURLResponse
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 6)
+        return ok
     }
 
     private func fail(_ text: String) {

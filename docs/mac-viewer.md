@@ -25,7 +25,9 @@ bash installers/macos/viewer/build.sh
 
 It asks for the family app's address, the one you would type in a browser,
 for example `http://192.168.1.20`, `http://studio.local:8080` or
-`https://studio.tail1234.ts.net`. Sign in as usual. **Change Server…** in the
+`https://studio.tail1234.ts.net`. Typed without `http://` or `https://`, it tries
+plain HTTP first and HTTPS when only that answers (a server with HTTPS on).
+Sign in as usual. **Change Server…** in the
 Viewer menu (⌘,) points it somewhere else, and signs you out.
 
 ## The photo store
