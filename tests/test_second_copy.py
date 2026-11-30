@@ -18,6 +18,7 @@ from conftest import ADMIN, login
 from ninaivu import build_services, create_admin_app, create_home_app
 from ninaivu.server import auth
 from ninaivu.storage import mirror as mirror_mod
+from ninaivu.storage import mirror_place
 
 
 @pytest.fixture()
@@ -132,7 +133,7 @@ def test_the_marker_says_what_the_disk_is(house):
 def test_a_full_disk_stops_it_and_says_so(house, monkeypatch):
     from collections import namedtuple
     usage = namedtuple("usage", "total used free")
-    monkeypatch.setattr(mirror_mod.shutil, "disk_usage", lambda path: usage(10, 10, 5))
+    monkeypatch.setattr(mirror_place.shutil, "disk_usage", lambda path: usage(10, 10, 5))
     status = _run(house)
     assert "full" in status["error"] and status["copied_this_run"] == 0
     assert _files(house["disk"]) == {}

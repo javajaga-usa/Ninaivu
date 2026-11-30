@@ -5894,6 +5894,7 @@
   "{count} chosen": "{count} தேர்ந்தெடுக்கப்பட்டன",
   "{count} could not be deleted from the second copy.": "{count} ஐ இரண்டாவது நகலிலிருந்து நீக்க முடியவில்லை.",
   "{count} more are not listed here.": "மேலும் {count} இங்கே பட்டியலிடப்படவில்லை.",
+  "That disk does not say how much room it has. The copy carries on and says if the disk fills.": "அந்த வட்டு தன்னிடம் எவ்வளவு இடம் உள்ளது என்று சொல்லவில்லை. நகல் தொடர்ந்து நடக்கும்; வட்டு நிரம்பினால் சொல்லும்.",
   "{free} free of {total}; the copy needs about {needed} more.": "{total} இல் {free} காலியாக உள்ளது; நகலுக்குச் சுமார் {needed} மேலும் தேவை.",
   "It could not be deleted.": "அதை நீக்க முடியவில்லை.",
   "This folder already holds the library, in the same folders ({found} of {looked} files looked at are there). Copy now compares each file with the library and keeps the ones with the same bytes as they are, writing nothing; only files missing there are written.": "இந்தக் கோப்புறையில் ஏற்கெனவே நூலகம் அதே கோப்புறைகளில் உள்ளது (பார்த்த {looked} கோப்புகளில் {found} அங்கே உள்ளன). இப்போது நகலெடு ஒவ்வொரு கோப்பையும் நூலகத்துடன் ஒப்பிட்டு, அதே உள்ளடக்கம் உள்ளவற்றை எதையும் எழுதாமல் அப்படியே வைக்கும்; அங்கே இல்லாத கோப்புகள் மட்டுமே எழுதப்படும்.",

@@ -38,7 +38,7 @@ except Exception:                       # noqa: BLE001
 
 log = logging.getLogger(__name__)
 
-__all__ = ["describe", "away", "listing", "delete", "mount_of", "is_network", "LISTED"]
+__all__ = ["describe", "room", "away", "listing", "delete", "mount_of", "is_network", "LISTED"]
 
 #: The most folders and files one folder of the copy lists.
 LISTED = 500
@@ -67,6 +67,30 @@ def mount_of(path: str | Path) -> tuple[str, str]:
     return str(best.mountpoint), (best.fstype or "").lower()
 
 
+def room(path: str | Path, on_copy: int = 0) -> tuple[int | None, int | None]:
+    """Free and total bytes on the disk *path* is on, or ``(None, None)``
+    when that cannot be told or the disk's answer cannot be true.
+
+    Some shares answer with nonsense: a router's SMB server (ksmbd on a
+    Linksys MX5300) told macOS its 12 TB disk held 64 KB, all of it free,
+    while 2 TB of the copy sat on it. Believed, the page said the disk was
+    full and every file the copy went to write was refused for want of room.
+    Not believed when the disk is said to be smaller than what is already on
+    the copy (*on_copy*), when more is free than there is, or when a disk
+    under a gigabyte is said to have nothing on it at all; the copy then
+    writes, and a disk that really fills says so as it writes."""
+    try:
+        usage = shutil.disk_usage(Path(str(path)).expanduser())
+    except (OSError, ValueError):
+        return None, None
+    free, total = int(usage.free), int(usage.total)
+    from .mirror import RESERVE                                 # noqa: PLC0415
+    if (total <= 0 or free < 0 or free > total or total < int(on_copy or 0)
+            or (free == total and total < RESERVE)):
+        return None, None
+    return free, total
+
+
 def is_network(fstype: str) -> bool:
     return (fstype or "").lower() in NETWORK_FS
 
@@ -87,11 +111,13 @@ def _same_disk(folder: Path, roots: list[str]) -> str:
 
 
 def describe(folder: str, roots: list[str], state_dir: Path | str, *,
-             needed_bytes: int = 0, problem: str | None = None,
+             needed_bytes: int = 0, on_copy: int = 0, problem: str | None = None,
              copy_id: str = "", library_here: dict[str, Any] | None = None) -> dict[str, Any]:
     """What the console says about *folder* before it becomes the second copy.
 
-    *needed_bytes* is what is still to be copied there; *problem* is what
+    *needed_bytes* is what is still to be copied there; *on_copy* what is
+    on it already, so a share that says it is smaller is not believed
+    (:func:`room`); *problem* is what
     :func:`storage.mirror.folder_problem` said; *copy_id* the copy the record
     was made against, so a folder already holding that copy is told apart
     from one holding another library's."""
@@ -118,11 +144,7 @@ def describe(folder: str, roots: list[str], state_dir: Path | str, *,
         out["away_said"] = reason.as_json() if reason else None
         return out
     out["writable"] = os.access(target, os.W_OK)
-    try:
-        usage = shutil.disk_usage(target)
-        out["free_bytes"], out["total_bytes"] = int(usage.free), int(usage.total)
-    except OSError:
-        pass
+    out["free_bytes"], out["total_bytes"] = room(target, on_copy)
     if out["free_bytes"] is not None:
         from .mirror import RESERVE                             # noqa: PLC0415
         out["short_of_room"] = out["needed_bytes"] + RESERVE > out["free_bytes"]

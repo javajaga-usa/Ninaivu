@@ -186,6 +186,8 @@ export class SecondCopy {
         say(i18n.t('{free} free of {total}; the copy needs about {needed} more.', {
           free: size(about.free_bytes), total: size(about.total_bytes), needed: size(about.needed_bytes) }),
         about.short_of_room);
+      } else if (about.writable) {
+        say(i18n.t('That disk does not say how much room it has. The copy carries on and says if the disk fills.'));
       }
       if (about.short_of_room) {
         say(i18n.t('There is not room for the whole copy there. It copies what fits and says when the disk is full.'), true);
