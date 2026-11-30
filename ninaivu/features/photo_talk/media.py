@@ -31,7 +31,7 @@ MAX_ANSWER = 1200
 ANSWER_TOKENS = 320
 
 #: Where a date comes from that says nothing about when it was taken.
-_FILE_DATES = ("mtime", "created")
+_FILE_DATES = ("mtime", "created", "estimated")
 _TAMIL = re.compile(r"[஀-௿]")
 
 

@@ -2777,7 +2777,7 @@ class Scanner:
         filed under that day, as it would be if it had arrived there."""
         row = conn.execute("SELECT id, kind, date_source FROM assets WHERE root=? "
                            "AND rel_path=?", (root, rel)).fetchone()
-        if row is None or row["date_source"] in ("exif", "container", "manual"):
+        if row is None or row["date_source"] in ("exif", "container", "manual", "estimated"):
             return
         try:
             fields_ = capture_date_fields(Path(root) / rel, row["kind"], st, None)

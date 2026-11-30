@@ -51,6 +51,9 @@ ok('the gallery holds enough photographs to fling through', height > 30000, `hei
 // The sign-in cookie holds for every port of the same host.
 const link = await slowLink(HOME, { rtt: 350, down: 2500000, up: 1000000 });
 await page.goto(link.url, { waitUntil: 'load', timeout: 60000 });
+// Over the slow link the page has loaded well before the gallery has its
+// photographs and builds the grid; every step below reads the grid.
+await page.waitForFunction(() => window.__grid?.scroller, null, { timeout: 60000, polling: 100 });
 
 const helpers = () => {
   /** The tiles on screen: how many, and how many show a picture. */
@@ -175,6 +178,7 @@ ok('…and then the sharp one', sharpened, JSON.stringify(await page.evaluate(()
 // A fresh page: what it has seen of the link is forgotten.
 await page.goto(HOME, { waitUntil: 'networkidle' });
 link.close();
+await page.waitForFunction(() => window.__grid?.scroller, null, { timeout: 30000, polling: 100 });
 await page.evaluate(helpers);
 await page.waitForFunction(() => {
   const s = window.__screen?.();

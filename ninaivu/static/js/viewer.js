@@ -66,6 +66,7 @@ function dateCaveat(source) {
     case 'path': return ' ' + i18n.t('(from the folder)');
     case 'created': return ' ' + i18n.t('(file created)');
     case 'mtime': return ' ' + i18n.t('(file modified)');
+    case 'estimated': return ' ' + i18n.t('(estimated)');
     default: return source ? ` (${source})` : '';
   }
 }

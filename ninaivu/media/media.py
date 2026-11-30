@@ -12,6 +12,7 @@ import io
 import logging
 import os
 import re
+import struct
 import subprocess
 import threading
 from datetime import datetime, timezone
@@ -829,6 +830,87 @@ def open_raw(path: str | Path, *, edge: int | None = None) -> Image.Image | None
     return small
 
 
+#: TIFF field types this reader understands, and each one's size in bytes.
+_TIFF_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 7: 1}
+
+
+def raw_exif(path: str | Path) -> dict[str, Any]:
+    """The camera and the moment of capture, read from a RAW file's own TIFF
+    directories: ``{"camera": ..., "captured_at": ...}``, either missing when
+    the file does not say.
+
+    The preview a scan decodes from a RAW (:func:`open_raw`) is a JPEG the
+    camera tucked inside, and a Canon's carries no EXIF of its own: the date
+    and the camera are in the RAW's TIFF header around it. So 10,695 Canon
+    .CR2 photographs in one library were indexed with no camera and dated by
+    the file's clock, though every one of them says when it was taken.
+
+    CR2, NEF, ARW, DNG, PEF, SRW, ORF and RW2 all start as TIFF does, with a
+    byte order and a first directory; Olympus and Panasonic change only the
+    two-byte mark after it, which is not checked. Only the few fields needed
+    are read, without decoding a pixel, and a file that is not laid out like
+    this answers ``{}``.
+    """
+    try:
+        with open(path, "rb") as f:
+            head = f.read(8)
+            if len(head) < 8 or head[:2] not in (b"II", b"MM"):
+                return {}
+            order = "<" if head[:2] == b"II" else ">"
+            first = struct.unpack(order + "I", head[4:8])[0]
+
+            def directory(offset: int) -> dict[int, Any]:
+                if offset <= 0:
+                    return {}
+                f.seek(offset)
+                raw = f.read(2)
+                if len(raw) < 2:
+                    return {}
+                count = struct.unpack(order + "H", raw)[0]
+                if count > 1000:
+                    return {}
+                table = f.read(12 * count)
+                found: dict[int, Any] = {}
+                for i in range(len(table) // 12):
+                    tag, kind, n = struct.unpack(order + "HHI", table[i * 12:i * 12 + 8])
+                    size = _TIFF_SIZES.get(kind, 0) * n
+                    if not size or tag not in (0x010F, 0x0110, 0x0132, 0x8769, 0x9003, 0x9004):
+                        continue
+                    if size <= 4:
+                        data = table[i * 12 + 8:i * 12 + 8 + size]
+                    else:
+                        where = struct.unpack(order + "I", table[i * 12 + 8:i * 12 + 12])[0]
+                        if size > 256:
+                            continue
+                        here = f.tell()
+                        f.seek(where)
+                        data = f.read(size)
+                        f.seek(here)
+                    if kind == 2:
+                        found[tag] = data.split(b"\0", 1)[0].decode("latin-1").strip()
+                    elif kind == 4 and len(data) >= 4:
+                        found[tag] = struct.unpack(order + "I", data[:4])[0]
+                    elif kind == 3 and len(data) >= 2:
+                        found[tag] = struct.unpack(order + "H", data[:2])[0]
+                return found
+
+            top = directory(first)
+            inner = directory(int(top.get(0x8769) or 0)) if top.get(0x8769) else {}
+    except (OSError, struct.error, ValueError):
+        return {}
+    info: dict[str, Any] = {}
+    make, model = str(top.get(0x010F) or ""), str(top.get(0x0110) or "")
+    camera = model if make and model.startswith(make) else f"{make} {model}".strip()
+    if camera:
+        info["camera"] = camera
+    captured = (_parse_exif_datetime(inner.get(0x9003))
+                or _parse_exif_datetime(inner.get(0x9004))
+                or _parse_exif_datetime(top.get(0x0132)))
+    if captured:
+        info["captured_at"] = captured
+    return info
+
+
 def is_raw(path: str | Path) -> bool:
     from ..server.config import RAW_EXTS  # noqa: PLC0415 - avoids an import cycle
     return Path(path).suffix.lower() in RAW_EXTS
@@ -916,6 +998,12 @@ def open_for_index(path: str | Path, edge: int) -> tuple[Image.Image, tuple[int,
         orientation = img.getexif().get(0x0112)
     except Exception:  # noqa: BLE001 - a broken EXIF block is not a broken picture
         orientation = None
+    if is_raw(path):
+        # A preview with no EXIF of its own (every Canon's): the RAW around it
+        # says when and with what.
+        found = img.info.setdefault(INDEX_EXIF, {})
+        for key, value in raw_exif(path).items():
+            found.setdefault(key, value)
     if orientation in _QUARTER_TURNS:
         width, height = height, width
     if orientation in _TURNED:

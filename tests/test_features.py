@@ -35,7 +35,7 @@ TABLES_IN_37 = ["smart", "ask_family", "family_tree", "books", "handover", "stor
                 "screening", "descriptions", "colour_copies", "video_moments", "then_and_now",
                 "life_story", "letters", "stacks", "journal"]
 #: Features with tables added since 3.7, each after those before it.
-TABLES_SINCE_37 = ["easy_view", "event_albums"]
+TABLES_SINCE_37 = ["easy_view", "event_albums", "old_dates"]
 #: The order api/api.py imported the features' routes in, in 3.7 (with those
 #: that have no tables, which were not features then, in their places).
 ROUTES_IN_37 = ["smart", "ask_family", "family_tree", "books", "films", "handover", "stories",
@@ -43,7 +43,7 @@ ROUTES_IN_37 = ["smart", "ask_family", "family_tree", "books", "films", "handove
                 "life_story", "photo_talk", "festivals", "letters", "young_faces", "find_print",
                 "stacks", "colour_copies", "voice_search", "video_moments", "then_and_now"]
 #: Features added since 3.7, in the order their routes are put on after those.
-ROUTES_SINCE_37 = ["easy_view", "event_albums"]
+ROUTES_SINCE_37 = ["easy_view", "event_albums", "old_dates"]
 
 #: Old module name -> where it lives now.
 MOVED = {
@@ -243,8 +243,9 @@ def test_each_features_routes_are_on_the_blueprints_it_names(apps):
     for feature in features.registry():
         for face, app in apps.items():
             found = features.endpoints(app, feature)
-            if not feature.routes:
-                assert found == []
+            if not feature.routes or face not in feature.blueprints:
+                # A console-only feature (old_dates) has no routes on the family app.
+                assert found == [], (feature.name, face)
                 continue
             assert found, (feature.name, face)
             blueprints = {endpoint.split(".", 1)[0] for endpoint in found}
