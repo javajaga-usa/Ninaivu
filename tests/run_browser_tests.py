@@ -657,6 +657,34 @@ def build_burst_fixture(root: Path) -> None:
          root / "2023" / "12" / "25" / "IMG_0300.JPG", datetime(2023, 12, 25, 8, 0))
 
 
+def build_old_dates_fixture(root: Path) -> None:
+    """Two dated photographs the camera numbered, one between them and one
+    named for its year, both copied on one day in 2024 (old_dates_ui.mjs)."""
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return
+    copied = datetime(2024, 3, 1, 9).timestamp()
+
+    def picture(path: Path, colour, stripes, when=None):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image = Image.new("RGB", (480, 360), colour)
+        draw = ImageDraw.Draw(image)
+        for x in range(0, 480, stripes):
+            draw.line([(x, 0), (x + 120, 360)], fill=(255 - colour[0], 200, colour[2]), width=3)
+        exif = image.getexif()
+        if when is not None:
+            exif[0x9003] = when.strftime("%Y:%m:%d %H:%M:%S")
+        image.save(path, "JPEG", exif=exif, quality=90)
+        stamp = when.timestamp() if when is not None else copied
+        os.utime(path, (stamp, stamp))
+
+    picture(root / "2007/05/09/IMG_0100.JPG", (200, 40, 40), 17, datetime(2007, 5, 9, 10))
+    picture(root / "2007/05/11/IMG_0110.JPG", (40, 160, 60), 23, datetime(2007, 5, 11, 10))
+    picture(root / "2024/03/01/IMG_0105.JPG", (40, 60, 190), 29)
+    picture(root / "2024/03/01/Wedding 1987.jpg", (140, 110, 60), 37)
+
+
 FIXTURES = {
     "default": build_fixture_library,
     "folders": build_folders_fixture,
@@ -669,6 +697,7 @@ FIXTURES = {
     "moments": build_moments_fixture,
     "thennow": build_then_now_fixture,
     "burst": build_burst_fixture,
+    "olddates": build_old_dates_fixture,
 }
 
 

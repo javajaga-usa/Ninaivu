@@ -36,6 +36,7 @@ import { PerformancePanel } from './performance.js';
 import { TuningPanel } from './tuning.js';
 import { FacesPanel } from './faces.js';
 import { StraightenPanel } from './straighten.js';
+import { OldDatesPanel } from './old-dates.js';
 import { ScreeningPanel } from './screening.js';
 import { FirstDay } from './first-day.js';
 import { DrivePrompt } from './drives.js';
@@ -92,6 +93,7 @@ let handoverPanel;
 let advanced;
 let facesPanel;
 let straightenPanel = null;
+let oldDatesPanel = null;
 let screeningPanel = null;
 
 /* ======================================================================== */
@@ -648,6 +650,9 @@ function wireChrome() {
   // others it only polls while it is the tab on screen.
   straightenPanel = new StraightenPanel({ toast });
   straightenPanel.wire();
+  // The Dates tab: dates for photographs whose only date is the day they were copied.
+  oldDatesPanel = new OldDatesPanel({ toast });
+  oldDatesPanel.wire();
   screeningPanel = new ScreeningPanel({ toast, onChange: () => loadAttention() });
   screeningPanel.wire();
   $$('#faces-review-close').onclick = () => ($('#faces-review').hidden = true);
@@ -669,6 +674,7 @@ const PAGE_DESCRIPTIONS = {
   faces: i18n.key('Review and organize the people in your photos.'),
   uploads: i18n.key('Review family contributions before they enter the library.'),
   straighten: i18n.key('Review suggested orientation corrections.'),
+  'old-dates': i18n.key('Better dates for photographs that show under the day they were copied.'),
   screening: i18n.key('Items family members asked you to look at.'),
   'ai-models': i18n.key('What the scan does with AI, and the models it does it with.'),
   'ai-server': i18n.key('Configure the service that powers your AI features.'),
@@ -937,6 +943,7 @@ function showTab(name) {
   if (name === 'advanced') advanced?.show(); else advanced?.hide();
   if (name === 'faces') facesPanel?.show(); else facesPanel?.hide();
   if (name === 'straighten') straightenPanel?.show(); else straightenPanel?.hide();
+  if (name === 'old-dates') oldDatesPanel?.show(); else oldDatesPanel?.hide();
   if (name === 'screening') screeningPanel?.show(); else screeningPanel?.hide();
   if (name === 'overview') {
     // Visibility may have changed on another tab; re-ask rather than

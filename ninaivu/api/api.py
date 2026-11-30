@@ -4008,3 +4008,6 @@ _feature("easy_view")
 
 # Event albums: trips and festivals offered to an administrator as albums.
 _feature("event_albums")
+
+# Dates for old photographs: the console's Dates tab.
+_feature("old_dates")

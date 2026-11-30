@@ -135,7 +135,9 @@ def upsert_asset(conn: sqlite3.Connection, record: dict[str, Any]) -> int:
                       "THEN assets.indexed_at ELSE excluded.indexed_at END",
     }
     for field in ("captured_at", "date_key", "date_source"):
-        keep_manual[field] = (f"{field}=CASE WHEN assets.date_source='manual' "
+        # A date set by hand, and an estimate an administrator accepted
+        # (features/old_dates), outlive every rescan.
+        keep_manual[field] = (f"{field}=CASE WHEN assets.date_source IN ('manual', 'estimated') "
                               f"THEN assets.{field} ELSE excluded.{field} END")
     keep_manual.update(_KEEP_DESCRIBED)
     updates = ", ".join(
@@ -200,7 +202,9 @@ def bulk_upsert(conn: sqlite3.Connection, records: Sequence[dict[str, Any]]) -> 
                       "THEN assets.indexed_at ELSE excluded.indexed_at END",
     }
     for field in ("captured_at", "date_key", "date_source"):
-        keep_manual[field] = (f"{field}=CASE WHEN assets.date_source='manual' "
+        # A date set by hand, and an estimate an administrator accepted
+        # (features/old_dates), outlive every rescan.
+        keep_manual[field] = (f"{field}=CASE WHEN assets.date_source IN ('manual', 'estimated') "
                               f"THEN assets.{field} ELSE excluded.{field} END")
     keep_manual.update(_KEEP_DESCRIBED)
     updates = ", ".join(

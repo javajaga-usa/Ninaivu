@@ -602,6 +602,13 @@ admin | POST                 | /api/offsite/restore | admin | writes | same orig
 admin | POST                 | /api/offsite/start | admin | writes | same origin | cloud.offsite_start | -
 admin | POST                 | /api/offsite/stop | admin | writes | same origin | cloud.offsite_stop | -
 admin | POST                 | /api/offsite/test | admin | writes | same origin | cloud.offsite_test | -
+admin | GET                  | /api/old-dates | admin | reads | - | api_admin.old_dates_list | old_dates
+admin | POST                 | /api/old-dates/accept | admin | writes | same origin | api_admin.old_dates_accept | old_dates
+admin | POST                 | /api/old-dates/again | admin | writes | same origin | api_admin.old_dates_again | old_dates
+admin | POST                 | /api/old-dates/decline | admin | writes | same origin | api_admin.old_dates_decline | old_dates
+admin | POST                 | /api/old-dates/look | admin | writes | same origin | api_admin.old_dates_look | old_dates
+admin | POST                 | /api/old-dates/stop | admin | writes | same origin | api_admin.old_dates_stop | old_dates
+admin | POST                 | /api/old-dates/undo | admin | writes | same origin | api_admin.old_dates_undo | old_dates
 admin | GET                  | /api/our-year | guest | reads | - | api.our_year_list | our_year
 home  | GET                  | /api/our-year | guest | reads | - | api.our_year_list | our_year
 admin | GET                  | /api/our-year/<int:year> | guest | reads | - | api.our_year_one | our_year
