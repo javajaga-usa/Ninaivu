@@ -241,7 +241,7 @@ class Services(ScanPlanning):
         model_catalog.configure(cfg.ai_models_dir or None)
         models = model_catalog.models_root()
         self._gather_models(models)
-        orientnet.configure(models)
+        orientnet.configure(models, getattr(cfg, "ai_image_device", None))
         straighten.init_schema(conn)
 
         # Downloaded models are found through absolute paths in settings.json,
@@ -1028,6 +1028,10 @@ class Services(ScanPlanning):
                 [int(i) for i in job.get("ids") or []] or None,
                 float(job.get("min_confidence") or 0.0),
                 batch=int(job["batch"]) if job.get("batch") else None))
+        elif job and job.get("job") == "undo" and job.get("batch"):
+            # Putting a batch back, cut short: what is still turned of it.
+            attempt("putting straightened photographs back",
+                    lambda: self.straightener.undo_in_background(int(job["batch"])))
 
         job = wanted.get(self.importer.RESUME_NAME)
         if job and job.get("folder") and job.get("root"):

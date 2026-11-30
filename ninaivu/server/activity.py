@@ -262,12 +262,15 @@ def _straighten(services: Any, config: Any) -> dict[str, Any] | None:
     state = straightener.progress.snapshot()
     processed = int(state.get("processed") or 0)
     total = int(state.get("total") or 0)
-    applying = state.get("status") == "applying"
+    status = state.get("status")
     counted = _count(processed, total)
     phase = state.get("phase") or ""
+    title = (said("Straightening photographs") if status == "applying"
+             else said("Putting straightened photographs back") if status == "undoing"
+             else said("Checking which way up"))
     return _job(
         "straighten",
-        said("Straightening photographs") if applying else said("Checking which way up"),
+        title,
         f"{phase} · {counted}" if phase else counted,
         page="straighten", uses=[CPU, DISK],
         percent=_percent(processed, total),

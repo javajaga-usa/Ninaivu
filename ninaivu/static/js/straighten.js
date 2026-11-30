@@ -38,6 +38,27 @@ async function json(url, options = {}) {
   return data;
 }
 
+/** "about 12 min left", or nothing while it is too soon to say. */
+function timeLeft(seconds) {
+  if (seconds == null || !Number.isFinite(seconds)) return '';
+  if (seconds < 90) return i18n.t('under 2 min left');
+  if (seconds < 5400) return i18n.t('about {minutes} min left', { minutes: Math.round(seconds / 60) });
+  return i18n.t('about {hours} h left', { hours: Math.round(seconds / 360) / 10 });
+}
+
+/** What the running pass is doing, in the words for it. */
+function runningLine(p) {
+  const counts = { done: p.processed || 0, total: p.total || 0, found: p.proposed || 0 };
+  let line;
+  if (p.status === 'applying') line = i18n.t('Turning photographs — {done} of {total}', counts);
+  else if (p.status === 'undoing') line = i18n.t('Putting photographs back — {done} of {total}', counts);
+  else if (p.proposed) line = i18n.t('Looking at your photographs — {done} of {total}, {found} sideways so far', counts);
+  else line = i18n.t('Looking at your photographs — {done} of {total}', counts);
+  const left = timeLeft(p.seconds_left);
+  const pace = p.per_minute ? i18n.t('{count} a minute', { count: p.per_minute }) : '';
+  return [line, pace, left].filter(Boolean).join(' · ');
+}
+
 /** "12 of 40 will be straightened", and how many more there are. */
 function countLine(chosen, shown, total) {
   const line = i18n.t('{chosen} of {shown} will be straightened', { chosen, shown });
@@ -54,6 +75,28 @@ export class StraightenPanel {
     this.state = { status: null, items: [], chosen: new Set() };
     this._lastSurveyRunning = false;
     this._proposalsLoaded = false;
+    // A request on its way: the buttons wait for it, so a second press does
+    // not start a second run and come back "already running".
+    this._busy = false;
+  }
+
+  /** Run *task* with every button held until it answers. */
+  async _once(task) {
+    if (this._busy) return;
+    this._busy = true;
+    this._holdButtons(true);
+    try { await task(); } finally {
+      this._busy = false;
+      this._holdButtons(false);
+      if (this.state.status) { this.renderStatus(); this._labelApply(); }
+    }
+  }
+
+  _holdButtons(held) {
+    for (const id of ['#st-go', '#st-new', '#st-undo', '#st-resurvey', '#st-apply']) {
+      const button = $(id);
+      if (button) button.disabled = held;
+    }
   }
 
   wire() {
@@ -61,12 +104,12 @@ export class StraightenPanel {
     // each need a decision first. It downloads the model if that is what is
     // missing, looks for photographs if it is not, and stops the run if one
     // is going.
-    $('#st-go')?.addEventListener('click', () => this.go());
-    $('#st-apply')?.addEventListener('click', () => this.apply());
-    $('#st-undo')?.addEventListener('click', () => this.undo());
-    $('#st-resurvey')?.addEventListener('click', () => this.survey(true));
-    $('#st-new')?.addEventListener('click', () => this.survey(false, true));
-    $('#st-download')?.addEventListener('click', () => this.download());
+    $('#st-go')?.addEventListener('click', () => this._once(() => this.go()));
+    $('#st-apply')?.addEventListener('click', () => this._once(() => this.apply()));
+    $('#st-undo')?.addEventListener('click', () => this._once(() => this.undo()));
+    $('#st-resurvey')?.addEventListener('click', () => this._once(() => this.startOver()));
+    $('#st-new')?.addEventListener('click', () => this._once(() => this.survey(false, true)));
+    $('#st-download')?.addEventListener('click', () => this._once(() => this.download()));
     $('#st-auto')?.addEventListener('change', (event) => this.setAuto(event.target.checked));
     $('#st-auto-apply')?.addEventListener('change', (event) => this.setAutoApply(event.target.checked));
     // Drawn here from the last status, so a change of language redraws it.
@@ -137,9 +180,11 @@ export class StraightenPanel {
       }
       this._lastSurveyRunning = running;
       this.renderGrid();
-      if (this.visible && running) {
-        this.timer = setTimeout(() => this.refresh(), 1200);
-      }
+      // Quickly while a pass runs; slowly while the page is only open, so a
+      // survey the scan or the daily catch-up starts shows up here as well.
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = this.visible
+        ? setTimeout(() => this.refresh(), running ? 1200 : 5000) : null;
     } catch (err) {
       this.toast(err.message, true);
     }
@@ -176,7 +221,20 @@ export class StraightenPanel {
     }
     const go = $('#st-go');
     const fresh = $('#st-new');
-    if (fresh) fresh.hidden = !model.present || !!s.progress?.running;
+    const running = !!s.progress?.running;
+    // While a pass runs, Stop is the only thing that can be done: the rest
+    // would only come back "already running".
+    if (fresh) fresh.hidden = !model.present || running;
+    const again = $('#st-resurvey');
+    if (again) again.hidden = !model.present || running;
+    const undo = $('#st-undo');
+    if (undo) {
+      undo.hidden = !s.last_batch || running;
+      undo.textContent = s.last_batch_count
+        ? i18n.t('Undo last straighten ({count})', { count: s.last_batch_count })
+        : i18n.t('Undo last straighten');
+    }
+    this._labelApply();
     if (!model.present) {
       box.appendChild(el('p', 'hint',
         i18n.t('One-time setup: Ninaivu needs a 77 MB model to tell which way up a photograph goes. It is downloaded once and kept with the rest of Ninaivu’s data.')));
@@ -196,11 +254,11 @@ export class StraightenPanel {
       const fill = el('div', 'progress-fill');
       fill.style.width = `${p.percent || 0}%`;
       bar.appendChild(fill);
-      box.appendChild(el('p', 'hint', p.proposed
-        ? i18n.t('Looking at your photographs — {done} of {total}, {found} sideways so far',
-          { done: p.processed || 0, total: p.total || 0, found: p.proposed })
-        : i18n.t('Looking at your photographs — {done} of {total}',
-          { done: p.processed || 0, total: p.total || 0 })));
+      box.appendChild(el('p', 'hint', runningLine(p)));
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', '100');
+      bar.setAttribute('aria-valuenow', String(p.percent || 0));
       box.appendChild(bar);
     } else {
       const parts = [];
@@ -209,7 +267,7 @@ export class StraightenPanel {
       if (counts.dismissed) parts.push(i18n.t('{count} skipped', { count: counts.dismissed }));
       box.appendChild(el('p', 'hint', parts.length ? parts.join(' · ')
         : i18n.t('Nothing found yet. A search you start yourself changes nothing — it only shows you what it would put right.')));
-      if (p.status === 'done' && !counts.pending && p.total) {
+      if (p.status === 'done' && (p.kind || 'surveying') === 'surveying' && !counts.pending && p.total) {
         box.appendChild(el('p', 'hint',
           i18n.t('Looked at {count} photographs and found nothing sideways.', { count: p.total })
           + (p.no_person ? ` ${i18n.t('{count} were sideways but had nobody in them, so they were left alone.', { count: p.no_person })}` : '')));
@@ -218,7 +276,6 @@ export class StraightenPanel {
         box.appendChild(el('p', 'warn', p.message));
       }
     }
-    $('#st-undo').hidden = !s.last_batch;
   }
 
   renderGrid() {
@@ -234,12 +291,7 @@ export class StraightenPanel {
     if (review) review.hidden = false;
     const chosen = this.state.chosen.size;
     $('#st-count').textContent = countLine(chosen, items.length, this.state.total);
-    const apply = $('#st-apply');
-    if (apply) {
-      apply.disabled = chosen === 0;
-      apply.textContent = chosen === items.length
-        ? i18n.t('Straighten all {count}', { count: chosen }) : i18n.t('Straighten {count}', { count: chosen });
-    }
+    this._labelApply();
 
     for (const item of items) {
       const card = el('div', 'st-card');
@@ -301,12 +353,17 @@ export class StraightenPanel {
     if (countEl) {
       countEl.textContent = countLine(chosen, items.length, this.state.total);
     }
+    this._labelApply();
+  }
+
+  _labelApply() {
+    const items = this.state.items || [];
+    const chosen = this.state.chosen.size;
     const apply = $('#st-apply');
-    if (apply) {
-      apply.disabled = chosen === 0;
-      apply.textContent = chosen === items.length
-        ? i18n.t('Straighten all {count}', { count: chosen }) : i18n.t('Straighten {count}', { count: chosen });
-    }
+    if (!apply) return;
+    apply.disabled = this._busy || chosen === 0 || !!this.state.status?.progress?.running;
+    apply.textContent = chosen === items.length
+      ? i18n.t('Straighten all {count}', { count: chosen }) : i18n.t('Straighten {count}', { count: chosen });
   }
 
 
@@ -314,18 +371,23 @@ export class StraightenPanel {
 
   async download() {
     const button = $('#st-go');
-    button.disabled = true;
-    button.textContent = i18n.t('Downloading… (77 MB)');
+    if (button) button.textContent = i18n.t('Downloading… (77 MB)');
     try {
       await json('/api/straighten/model', { method: 'POST' });
       this.toast(i18n.t('Ready. Looking for sideways photographs…'));
       await this.survey(false);
     } catch (err) {
       this.toast(i18n.t('The model could not be downloaded: {reason}', { reason: err.message }), true);
-    } finally {
-      button.disabled = false;
-      button.textContent = i18n.t('Find sideways photos');
+      // Its label comes back from the status, as for every other state.
+      await this.refresh();
     }
+  }
+
+  /** Forget every answer and look at the whole library again: hours on a
+   * large one, so it is asked first. */
+  async startOver() {
+    if (!window.confirm(i18n.t('Look at every photograph again from the start? On a large library this takes hours. Photographs already straightened stay as they are; suggestions waiting here are looked at again.'))) return;
+    await this.survey(true);
   }
 
   async survey(rescan, newOnly = false) {
@@ -371,13 +433,16 @@ export class StraightenPanel {
 
 
   async undo() {
+    const count = this.state.status?.last_batch_count || 0;
+    if (count > 1 && !window.confirm(i18n.t('Put back the {count} photographs straightened last time?', { count }))) return;
     try {
       const out = await json('/api/straighten/undo', {
         method: 'POST', body: JSON.stringify({}),
       });
-      this.toast(out.restored === 1 ? i18n.t('1 photograph put back.')
-        : i18n.t('{count} photographs put back.', { count: out.restored }));
-      this.refresh();
+      // Put back in the background now, with its progress here.
+      this.toast(out.count === 1 ? i18n.t('Putting 1 photograph back.')
+        : i18n.t('Putting {count} photographs back.', { count: out.count || 0 }));
+      await this.refresh();
     } catch (err) { this.toast(err.message, true); }
   }
 }

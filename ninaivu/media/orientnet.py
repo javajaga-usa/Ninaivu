@@ -87,18 +87,23 @@ _CLASS_ROTATION = {0: 0, 1: 90, 2: 180, 3: 270}
 _local = threading.local()
 _dir_lock = threading.Lock()
 _model_dir: Path | None = None
+#: The household's ``ai_image_device`` choice (devices.IMAGE_DEVICE_CHOICES).
+_device_choice: str | None = None
 
 
-def configure(models_dir: Path | str) -> None:
+def configure(models_dir: Path | str, device: str | None = None) -> None:
     """Point the module at the folder that holds the model file.
 
     The folder itself, not the state directory it used to be derived from:
     the orientation model now lives with every other AI model, so that a
     machine move is one folder to copy rather than models in two places.
+    *device* is the ``ai_image_device`` setting: where ONNX Runtime runs the
+    model (see :func:`_ort_session`).
     """
-    global _model_dir
+    global _model_dir, _device_choice
     with _dir_lock:
         _model_dir = Path(models_dir)
+        _device_choice = device
 
 
 def model_path(models_dir: Path | str | None = None) -> Path:
@@ -187,9 +192,108 @@ def fetch_model(models_dir: Path | str | None = None, *, force: bool = False,
 
 
 def reset() -> None:
-    """Drop this thread's network — used by the tests, and after a re-download."""
+    """Drop this thread's network and the shared ONNX Runtime session — used
+    by the tests, and after a re-download."""
+    global _shared
     _local.net = None
     _local.path = None
+    with _shared_lock:
+        _shared = None
+
+
+# -- ONNX Runtime -----------------------------------------------------------
+#
+# The same network, run by ONNX Runtime where it is installed (it is with any
+# of the AI extras). Measured on four processor cores (2026-11-30): 154 ms a
+# photograph on one thread against 356 for OpenCV's DNN module, with the same
+# four numbers out to 1e-7. And on a Mac with Apple silicon it runs on Core
+# ML's processor and graphics processor (devices.apple_graphics_device), as
+# the face models do. One session for the whole process rather than one
+# network per thread: ONNX Runtime's sessions may be run from many threads at
+# once, so the survey's readers share the 80 MB of weights instead of each
+# loading its own. OpenCV stays as it was for an install without it.
+
+_shared_lock = threading.Lock()
+#: ``(path, device, session, lock)``; *lock* serialises runs on an
+#: accelerator, which does one at a time anyway, and is None on the processor.
+_shared: tuple[Path, str, Any, Any] | None = None
+_ort_unloadable: set[tuple[str, int, float]] = set()
+
+
+def device() -> str:
+    """Where ONNX Runtime runs the model here (devices.IMAGE_DEVICES), from
+    the ``ai_image_device`` setting given to :func:`configure`."""
+    from ..runtime.devices import apple_graphics_device       # noqa: PLC0415
+    return apple_graphics_device(_device_choice)
+
+
+def _ort_session(models_dir: Path | str | None = None):
+    """The process's ONNX Runtime session and its run lock, or None when
+    ONNX Runtime is not installed or will not load the file."""
+    global _shared
+    try:
+        path = model_path(models_dir)
+    except RuntimeError:
+        return None
+    where = device()
+    with _shared_lock:
+        if _shared is not None and _shared[0] == path and _shared[1] == where:
+            return _shared[2], _shared[3]
+        signature = _signature(path)
+        if signature is None or signature[1] <= 0 or signature in _ort_unloadable:
+            return None
+        try:
+            import onnxruntime                                # noqa: PLC0415
+        except Exception:                                     # noqa: BLE001 - not installed
+            return None
+        from ..runtime.devices import CPU, image_providers    # noqa: PLC0415
+        options = onnxruntime.SessionOptions()
+        # One thread a run: the survey and the scan call it from several
+        # threads at once, one photograph each, and a pool under each of
+        # those would oversubscribe every core.
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        options.log_severity_level = 3
+        providers = image_providers(where) if where != "cpu" else [CPU]
+        session = None
+        if providers != [CPU]:
+            try:
+                session = onnxruntime.InferenceSession(str(path), options,
+                                                       providers=providers)
+            except Exception:                                 # noqa: BLE001
+                log.warning("the orientation model would not load on %s; "
+                            "using the processor", where, exc_info=True)
+                where = "cpu"
+        try:
+            session = session or onnxruntime.InferenceSession(
+                str(path), options, providers=[CPU])
+        except Exception as exc:                              # noqa: BLE001
+            log.info("ONNX Runtime could not load the orientation model (%s); "
+                     "using OpenCV", exc)
+            _ort_unloadable.add(signature)
+            return None
+        ran_on = (session.get_providers() or [CPU])[0]
+        lock = None if ran_on == CPU else threading.Lock()
+        log.info("orientation model on %s", "the processor" if lock is None else where)
+        _shared = (path, where, session, lock)
+        return session, lock
+
+
+def _forward(blob, models_dir: Path | str | None = None):
+    """The model's four raw scores for *blob*, or None when it cannot run."""
+    got = _ort_session(models_dir)
+    if got is not None:
+        session, lock = got
+        name = session.get_inputs()[0].name
+        if lock is None:
+            return session.run(None, {name: blob})[0].ravel()
+        with lock:
+            return session.run(None, {name: blob})[0].ravel()
+    net = _net(models_dir)
+    if net is None:
+        return None
+    net.setInput(blob)
+    return net.forward().ravel()
 
 
 def _net(models_dir: Path | str | None = None):
@@ -279,14 +383,14 @@ def predict(img, models_dir: Path | str | None = None) -> tuple[int, float]:
     clamped or rescaled: the thresholds live with the policy, in
     :mod:`ninaivu.upright`, where they can be read next to the rule they serve.
     """
-    net = _net(models_dir)
-    if net is None:
+    if not _opencv_support()["available"]:
         return 0, 0.0
     try:
-        net.setInput(_blob(img))
-        raw = net.forward().ravel()
+        raw = _forward(_blob(img), models_dir)
     except Exception as exc:                          # noqa: BLE001
         log.debug("orientation model failed on one image: %s", exc)
+        return 0, 0.0
+    if raw is None:
         return 0, 0.0
     shifted = np.exp(raw - raw.max())
     probs = shifted / shifted.sum()

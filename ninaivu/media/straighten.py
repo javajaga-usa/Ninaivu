@@ -122,7 +122,10 @@ class Progress:
 
     def reset(self, status: str = "idle") -> None:
         with self._lock:
-            self.status = status          # idle|surveying|applying|done|error|stopped
+            self.status = status          # idle|surveying|applying|undoing|done|error|stopped
+            #: Which run this is (surveying, applying or undoing), kept when
+            #: it ends, so the page does not read a finished turn as a survey.
+            self.kind = status
             self.phase = ""
             self.total = 0
             self.processed = 0
@@ -147,6 +150,14 @@ class Progress:
         data["elapsed"] = round(
             (data["ended_at"] or time.time()) - data["started_at"], 1
         ) if data["started_at"] else 0.0
+        # How fast this run is going, and so how long it has left: counted
+        # from what this run did, not what an earlier run before a restart
+        # did, and only once it has been going long enough to say.
+        done_here = data["processed"] - data["earlier"]
+        rate = done_here / data["elapsed"] if data["elapsed"] >= 5 and done_here > 0 else 0.0
+        data["per_minute"] = int(rate * 60)
+        data["seconds_left"] = (int((data["total"] - data["processed"]) / rate)
+                                if rate and not done else None)
         return data
 
     def _set(self, **fields: Any) -> None:
@@ -915,45 +926,106 @@ class Straightener:
         sql = ("SELECT p.asset_id, p.rotation, a.root, a.rel_path, a.thumb "
                "FROM orientation_proposals p JOIN assets a ON a.id=p.asset_id "
                f"WHERE p.status='pending' AND p.confidence >= ? AND {CURRENT}")
-        params: list[Any] = [min_confidence]
+        rows = conn.execute(sql + " ORDER BY p.asset_id", (min_confidence,)).fetchall()
         if asset_ids:
-            sql += f" AND p.asset_id IN ({','.join('?' * len(asset_ids))})"
-            params += asset_ids
-        rows = conn.execute(sql, params).fetchall()
+            # Chosen here rather than in the query: the survey after a scan
+            # of a whole library can hand over more photographs than SQLite
+            # takes as parameters of one statement (32,766).
+            wanted = set(asset_ids)
+            rows = [r for r in rows if r["asset_id"] in wanted]
         self.progress._set(total=len(rows))
         now = time.time()
-        uncommitted = 0
-        last_commit = time.time()
-
-        for row in rows:
-            if self._stop.is_set():
-                self.progress._set(status="stopped", ended_at=time.time())
-                if uncommitted:
-                    conn.commit()
-                return
-            self.progress._bump(processed=1)
-            try:
-                self._turn_one(conn, row, batch, now)
-            except Exception as exc:                        # noqa: BLE001
-                log.warning("straighten: %s could not be turned — %s",
-                            row["rel_path"], exc)
-                self.progress._bump(errors=1)
-                continue
-            self.progress._bump(applied=1)
-            uncommitted += 1
-            # Batched, but never for long: an open transaction holds the write
-            # lock through every photograph's decode and thumbnails, and the
-            # cloud upload and scan passes are waiting on that lock.
-            if uncommitted >= 50 or time.time() - last_commit > 1.0:
-                conn.commit()
-                uncommitted = 0
-                last_commit = time.time()
-
-        conn.commit()
+        self._in_parallel(conn, rows, lambda row: self._bake(row, now),
+                          lambda row, fields: self._record_turn(conn, row, fields, batch, now),
+                          lambda row: self._turn_one(conn, row, batch, now),
+                          counter="applied", what="turned")
+        if self._stop.is_set():
+            return
         self.progress._set(status="done", ended_at=time.time(),
                            phase="Straightening complete")
 
+    def _in_parallel(self, conn, rows, bake, record, one, *, counter: str,
+                     what: str) -> None:
+        """Turn (or put back) *rows*: *bake* decodes a photograph and writes
+        its thumbnails, *record* writes what it baked to the index, and *one*
+        does both for a single photograph.
+
+        Several photographs are baked at a time, as many as the survey reads
+        (:func:`readers_for`, the scan standing aside): turning used one core
+        however many the machine had, and decoding and writing thumbnails is
+        all of what it does. What is written to the index stays on this one
+        thread, in order, exactly as it was. A photograph whose thumbnails
+        were written when somebody pressed Stop is still recorded, so that no
+        thumbnail is left turned behind an index that says it is not.
+        """
+        readers = max(1, readers_for(self.cfg, held=True))
+        pool = (ThreadPoolExecutor(max_workers=readers,
+                                   thread_name_prefix="ninaivu-straighten-turn")
+                if readers > 1 and len(rows) > 1 else None)
+        todo = iter(rows)
+        ahead: deque = deque()
+        uncommitted = 0
+        last_commit = time.time()
+
+        def top_up() -> None:
+            while pool is not None and len(ahead) < readers * 2:
+                row = next(todo, None)
+                if row is None:
+                    return
+                ahead.append((row, pool.submit(bake, row)))
+
+        def settle(row, future) -> None:
+            self.progress._bump(processed=1)
+            try:
+                if future is None:
+                    one(row)
+                else:
+                    record(row, future.result())
+            except Exception as exc:                        # noqa: BLE001
+                log.warning("straighten: %s could not be %s — %s",
+                            row["rel_path"], what, exc)
+                self.progress._bump(errors=1)
+                return
+            self.progress._bump(**{counter: 1})
+
+        try:
+            while True:
+                if pool is None:
+                    row = next(todo, None)
+                    future = None
+                else:
+                    top_up()
+                    row, future = ahead.popleft() if ahead else (None, None)
+                if row is None:
+                    break
+                if self._stop.is_set():
+                    ahead.appendleft((row, future))
+                    break
+                settle(row, future)
+                uncommitted += 1
+                # Batched, but never for long: an open transaction holds the
+                # write lock, and the cloud upload and scan passes wait on it.
+                if uncommitted >= 50 or time.time() - last_commit > 1.0:
+                    conn.commit()
+                    uncommitted = 0
+                    last_commit = time.time()
+        finally:
+            if pool is not None:
+                pool.shutdown(wait=True, cancel_futures=True)
+                for row, future in ahead:
+                    if (future is not None and future.done() and not future.cancelled()
+                            and future.exception() is None):
+                        settle(row, future)
+            conn.commit()
+        if self._stop.is_set():
+            self.progress._set(status="stopped", ended_at=time.time())
+
     def _turn_one(self, conn, row, batch: int, now: float) -> None:
+        self._record_turn(conn, row, self._bake(row, now), batch, now)
+
+    def _bake(self, row, now: float) -> dict[str, Any]:
+        """Turn one photograph's thumbnails, and say what the index is to
+        record. Touches no database, so several run at once."""
         cfg = self.cfg
         path = Path(row["root"]) / row["rel_path"]
         # Decoded no larger than the thumbnails made from it: nothing here
@@ -986,6 +1058,10 @@ class Straightener:
                         fields["color"] = media.dominant_color(turned)
                 except Exception:                           # noqa: BLE001
                     pass
+        return fields
+
+    @staticmethod
+    def _record_turn(conn, row, fields: dict[str, Any], batch: int, now: float) -> None:
         db.update_asset(conn, row["asset_id"], **fields)
         # Under the write lock and committed at once, like every other write.
         # Left open, it held the database through the next photograph's
@@ -1002,58 +1078,126 @@ class Straightener:
     # -- putting it back ---------------------------------------------------
 
     def undo(self, batch: int | None = None) -> dict[str, Any]:
-        """Put an applied batch back exactly as it was, thumbnails included.
+        """Put an applied batch back exactly as it was, thumbnails included,
+        and wait for it.
 
         Not while a survey or an apply is running (``{"busy": True}``): the
         apply would go on turning photographs after Undo had put the first
         ones back, and Undo's last step would then mark those as pending too,
-        turned, with nothing left to put them back.
+        turned, with nothing left to put them back. The console uses
+        :meth:`undo_in_background`, which shows its progress and carries on
+        after a restart.
         """
         if self.running:
             return {"busy": True, "restored": 0, "batch": batch}
         conn = db.connect(self.cfg.db_path)
         init_schema(conn)
+        batch = self._undo_batch(conn, batch)
         if batch is None:
-            got = conn.execute(
-                "SELECT MAX(batch) FROM orientation_proposals WHERE status='applied'"
-            ).fetchone()[0]
-            if not got:
-                return {"restored": 0, "batch": None}
-            batch = int(got)
+            return {"restored": 0, "batch": None}
+        self.progress.reset("undoing")
+        self.progress._set(started_at=time.time(), phase="Putting photographs back")
+        self._undo_all(conn, batch)
+        return {"restored": self.progress.snapshot()["applied"], "batch": batch}
+
+    def undo_in_background(self, batch: int | None = None) -> dict[str, Any]:
+        """:meth:`undo` as a run of its own, like a survey or an apply: it
+        shows how far it has got, Stop stops it, and a restart carries it on.
+        A batch of thousands put back in the web request used to hold the
+        page for minutes and was lost to a restart half way, with half the
+        batch still turned. ``{"started": True, "batch", "count"}``, or
+        ``{"busy": True}`` while something else runs."""
+        if self.running:
+            return {"busy": True, "started": False, "batch": batch}
+        conn = db.connect(self.cfg.db_path)
+        init_schema(conn)
+        batch = self._undo_batch(conn, batch)
+        if batch is None:
+            return {"started": False, "batch": None, "count": 0}
+        count = int(conn.execute(
+            "SELECT COUNT(*) FROM orientation_proposals WHERE status='applied' "
+            "AND batch=?", (batch,)).fetchone()[0])
+        if not self._start(lambda: self._undo(batch), "ninaivu-straighten-undo"):
+            return {"busy": True, "started": False, "batch": batch}
+        return {"started": True, "batch": batch, "count": count}
+
+    @staticmethod
+    def _undo_batch(conn, batch: int | None) -> int | None:
+        if batch is not None:
+            return int(batch)
+        got = conn.execute(
+            "SELECT MAX(batch) FROM orientation_proposals WHERE status='applied'"
+        ).fetchone()[0]
+        return int(got) if got else None
+
+    def _undo(self, batch: int) -> None:
+        self.progress.reset("undoing")
+        self.progress._set(started_at=time.time(), phase="Putting photographs back")
+        conn = db.connect(self.cfg.db_path)
+        init_schema(conn)
+        # What is left of the batch is what is still applied, so a run carried
+        # on after a restart picks up where this one got to.
+        resume.want(conn, RESUME_NAME, {"job": "undo", "batch": batch})
+        failed = False
+        try:
+            self._undo_all(conn, batch)
+        except Exception as exc:                            # noqa: BLE001
+            failed = self._failed("undo", exc)
+        finally:
+            if self._forget or (not self._stop.is_set() and not failed):
+                resume.done(conn, RESUME_NAME)
+
+    def _undo_all(self, conn, batch: int) -> None:
         rows = conn.execute(
             "SELECT p.asset_id, p.prev_rotation, p.prev_rot_source, "
             "       a.root, a.rel_path, a.thumb "
             "FROM orientation_proposals p JOIN assets a ON a.id=p.asset_id "
             "WHERE p.status='applied' AND p.batch=?", (batch,)).fetchall()
-        cfg = self.cfg
-        restored = 0
+        self.progress._set(total=len(rows))
         now = time.time()
-        for row in rows:
-            try:
-                path = Path(row["root"]) / row["rel_path"]
-                with media._open_oriented(path) as source:  # noqa: SLF001
-                    back = upright.apply(source, row["prev_rotation"])
-                    fields = {"rotation": row["prev_rotation"],
-                              "rot_source": row["prev_rot_source"] or "none",
-                              "indexed_at": now,
-                              "width": back.size[0], "height": back.size[1]}
-                    if row["thumb"]:
-                        media.write_thumbnails(back, cfg.thumbs_dir, row["thumb"],
-                                               cfg.thumb_sizes, cfg.thumb_format,
-                                               cfg.thumb_quality)
-                db.update_asset(conn, row["asset_id"], **fields)
-                # Only what was put back is pending again: a photograph that
-                # could not be read is still turned, and says so.
-                with db._write_lock:                        # noqa: SLF001
-                    conn.execute("UPDATE orientation_proposals SET status='pending', "
-                                 "applied_at=NULL, indexed_at=? "
-                                 "WHERE asset_id=? AND batch=?",
-                                 (now, row["asset_id"], batch))
-                    conn.commit()
-                restored += 1
-            except Exception as exc:                        # noqa: BLE001
-                log.warning("straighten undo: %s — %s", row["rel_path"], exc)
-        return {"restored": restored, "batch": batch}
+
+        def record(row, fields) -> None:
+            db.update_asset(conn, row["asset_id"], **fields)
+            # Only what was put back is pending again: a photograph that
+            # could not be read is still turned, and says so.
+            with db._write_lock:                            # noqa: SLF001
+                conn.execute("UPDATE orientation_proposals SET status='pending', "
+                             "applied_at=NULL, indexed_at=? "
+                             "WHERE asset_id=? AND batch=?",
+                             (now, row["asset_id"], batch))
+                conn.commit()
+
+        self._in_parallel(conn, rows, lambda row: self._bake_back(row, now), record,
+                          lambda row: record(row, self._bake_back(row, now)),
+                          counter="applied", what="put back")
+        if not self._stop.is_set():
+            self.progress._set(status="done", ended_at=time.time(),
+                               phase="Put back")
+
+    def _bake_back(self, row, now: float) -> dict[str, Any]:
+        """One photograph's thumbnails made again the way it was before the
+        turn, and what the index is to record. Decoded no larger than the
+        thumbnails, as a turn is; it used to be decoded in full."""
+        cfg = self.cfg
+        path = Path(row["root"]) / row["rel_path"]
+        source, (width, height) = media.open_for_index(path, max(cfg.thumb_sizes))
+        with source:
+            back = upright.apply(source, row["prev_rotation"])
+            if row["prev_rotation"] % 180 == 90:
+                width, height = height, width
+            fields: dict[str, Any] = {"rotation": row["prev_rotation"],
+                                      "rot_source": row["prev_rot_source"] or "none",
+                                      "indexed_at": now, "width": width, "height": height}
+            if row["thumb"]:
+                media.write_thumbnails(back, cfg.thumbs_dir, row["thumb"],
+                                       cfg.thumb_sizes, cfg.thumb_format,
+                                       cfg.thumb_quality, fast=True)
+                try:
+                    fields["blurhash"] = media.blurhash_encode(back)
+                    fields["color"] = media.dominant_color(back)
+                except Exception:                           # noqa: BLE001
+                    pass
+        return fields
 
     def dismiss(self, asset_ids: list[int]) -> int:
         """Say no to a proposal. It is not offered again."""
@@ -1086,10 +1230,14 @@ class Straightener:
         last = conn.execute(
             "SELECT MAX(batch) b FROM orientation_proposals "
             "WHERE status='applied'").fetchone()
+        last_count = conn.execute(
+            "SELECT COUNT(*) FROM orientation_proposals WHERE status='applied' "
+            "AND batch=?", (last["b"],)).fetchone()[0] if last["b"] else 0
         return {
             "counts": counts,
             "confidence": {k: (bands[k] or 0) for k in
                            ("very_sure", "sure", "unsure")},
             "last_batch": last["b"],
+            "last_batch_count": int(last_count or 0),
             "progress": self.progress.snapshot(),
         }
