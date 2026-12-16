@@ -229,7 +229,8 @@ def test_the_eta_comes_from_the_destinations_own_record(lib):
     move = _place(page, "mirror")["transfer"]
     # 3 MB in 180 seconds.
     assert move["pace_bytes_per_s"] == pytest.approx(1_000_000 * 3 / 180, rel=0.01)
-    assert move["owed"] == lib.photographs - 4
+    # shot0_copy.jpg is the same photograph as shot0.jpg: the scan may put both among these four.
+    assert move["owed"] == lib.photographs - len({row["fp"] for row in done})
     assert move["eta_seconds"] == int(move["owed_bytes"] / move["pace_bytes_per_s"])
     assert not move["stalled"]
 
