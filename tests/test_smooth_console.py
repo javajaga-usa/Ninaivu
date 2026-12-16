@@ -126,7 +126,11 @@ def test_rows_from_before_the_kind_column_are_still_given_one(tmp_path):
 
 def test_the_cloud_counts_are_taken_again_once_they_are_old(backup, monkeypatch):
     service, conn = backup
-    service.STATUS_FRESH_FOR = 0.3
+    # Advance only the service clock. Database setup and antivirus scans
+    # on Windows can take longer than a short wall-clock cache lifetime.
+    now = 1000.0
+    monkeypatch.setattr(cloud_service, "time", SimpleNamespace(
+        monotonic=lambda: now, time=time.time))
     counted = []
     real = store.summary
     monkeypatch.setattr(store, "summary", lambda c: counted.append(1) or real(c))
@@ -136,7 +140,7 @@ def test_the_cloud_counts_are_taken_again_once_they_are_old(backup, monkeypatch)
     conn.commit()
     assert service.status()["queue"]["total"] == 0, "kept for a few seconds"
     assert len(counted) == 1
-    time.sleep(0.35)
+    now += service.STATUS_FRESH_FOR + 1
     later = service.status()
     assert later["queue"]["total"] == 1 and later["recent"][0]["rel_path"] == "a.jpg"
     assert len(counted) == 2

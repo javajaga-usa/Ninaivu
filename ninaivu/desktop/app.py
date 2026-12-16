@@ -1476,12 +1476,12 @@ class Dashboard:
                 self.chart_title.set(f"Last 60 samples  ·  now {self.cpu_history[-1]:.0f}%  ·  "
                                      f"peak {max(self.cpu_history):.0f}%")
 
-            def y_for(percent):
-                return bottom - percent * (bottom - top) / 100
+            def y_for(share):
+                return bottom - share * (bottom - top) / 100
 
-            for percent in (100, 50):
-                y = y_for(percent)
-                self.chart.create_text(pad_left - 8, y, text=f'{percent}%', anchor='e', font=self.fonts['axis'], fill=p['text3'])
+            for share in (100, 50):
+                y = y_for(share)
+                self.chart.create_text(pad_left - 8, y, text=f'{share}%', anchor='e', font=self.fonts['axis'], fill=p['text3'])
                 self.chart.create_line(pad_left, y, w, y, fill=p['border_soft'], dash=(2, 4))
             self.chart.create_text(pad_left - 8, bottom, text='0%', anchor='e', font=self.fonts['axis'], fill=p['text3'])
             self.chart.create_line(pad_left, bottom, w, bottom, fill=p['border'])

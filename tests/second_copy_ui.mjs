@@ -58,11 +58,20 @@ for (let i = 0; i < 60; i += 1) {
   await page.waitForTimeout(500);
 }
 ok('it copies the library there', status.copied === status.files && status.files > 0, JSON.stringify(status));
-await page.waitForTimeout(4500);
+// A scheduled verification can finish between copying and the next poll.
+// Wait for the rendered completion rather than assuming exactly one refresh.
+await page.waitForFunction(() => {
+  const card = document.querySelector('#sc-status');
+  return card?.querySelector('.jst-card[data-tone="ok"]')
+    && /Copy finished|Last whole copy/.test(card.textContent);
+}, null, { timeout: 20000 });
 const card = await page.textContent('#sc-status');
 ok('it says it is up to date, first', /^\s*Up to date/.test(card)
   && await page.getAttribute('#sc-status .jst-card', 'data-tone') === 'ok', card);
-ok('it says what the last copy came to', /Copy finished .*: \d+ files copied\./.test(card), card);
+const copied = card.includes('Copy finished ') && card.includes(': ' + status.files + ' files copied.');
+const checked = card.includes('Last whole copy ') && card.includes('Check finished ')
+  && card.includes(': all ' + status.files + ' files read back intact.');
+ok('it says what the last copy came to', copied || checked, card);
 
 await page.fill('#sc-folder', 'not/a/whole/path');
 await page.click('#sc-save');

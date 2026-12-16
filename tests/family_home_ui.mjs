@@ -27,10 +27,12 @@ try {
       const home = document.querySelector('#family-home');
       const play = document.querySelector('#home-play').getBoundingClientRect();
       const dock = document.querySelector('#family-dock').getBoundingClientRect();
-      return home.scrollWidth <= home.clientWidth + 1 && play.left >= 0
-        && play.right <= innerWidth && play.bottom < (dock.height ? dock.top : innerHeight);
+      return { scroll: home.scrollWidth, client: home.clientWidth, left: play.left,
+        right: play.right, viewport: innerWidth, bottom: play.bottom,
+        limit: dock.height ? dock.top : innerHeight };
     });
-    ok('Home fits at ' + width, bounds);
+    ok('Home fits at ' + width, bounds.scroll <= bounds.client + 1 && bounds.left >= 0
+      && bounds.right <= bounds.viewport && bounds.bottom < bounds.limit, JSON.stringify(bounds));
     const cover = () => page.getAttribute('#family-home', 'data-cover');
     const first = await cover();
     await page.click('#home-next');
