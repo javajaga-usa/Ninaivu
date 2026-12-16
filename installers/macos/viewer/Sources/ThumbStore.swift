@@ -30,7 +30,10 @@ final class ThumbStore {
     private var person: Int?
     private var cookies: [Int: String] = [:]
     private var running: Task<Void, Never>?
-    private var pruned: Set<Int> = []
+    private static let budget = PhotoBudget(root: cachesFolder())
+    private static var limit: Int64 { Int64(Settings.storeLimitGB) << 30 }
+    private let pending = DispatchQueue(label: "org.ninaivu.viewer.browse", qos: .utility)
+    private var stopped = false
     private let path = NWPathMonitor()
     private var expensive = false
 
@@ -98,22 +101,34 @@ final class ThumbStore {
     /// A thumbnail the page fetched itself, kept for next time.
     func put(_ key: Key, data: Data, mime: String) {
         guard mime.lowercased().hasPrefix(self.mime) else { return }
-        write(key, data)
+        pending.async { [weak self] in
+            guard let self, !self.lock.held({ self.stopped }) else { return }
+            do { try self.write(key, data, browsing: true) }
+            catch let error as Gone { Self.say("Photo store: \(error.why)") }
+            catch { Self.say("Photo store: \(error.localizedDescription)") }
+        }
     }
 
-    private func write(_ key: Key, _ data: Data) {
-        let url = url(key)
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+    private func write(_ key: Key, _ data: Data, browsing: Bool = false) throws {
+        do {
+            guard try Self.budget.write(data, to: url(key), limit: Self.limit, browsing: browsing) else {
+                throw Gone(why: "full (\(Settings.storeLimitGB) GB)")
+            }
+        } catch let error as Gone { throw error }
+        catch { throw Gone(why: "could not store a thumbnail (\(error.localizedDescription))") }
     }
 
-    /// Empties it, every server's (the menu's "Empty Photo Store").
-    static func emptyAll() {
-        try? FileManager.default.removeItem(at: cachesFolder())
+    static func enforceLimit() {
+        DispatchQueue.global(qos: .utility).async {
+            do { try budget.reconcile(limit: limit) }
+            catch { say("Photo store: \(error.localizedDescription)") }
+        }
     }
+
+    static func emptyAll() throws { try budget.empty() }
 
     func stop() {
-        lock.held { running?.cancel(); running = nil }
+        lock.held { stopped = true; running?.cancel(); running = nil }
         path.cancel()
     }
 
@@ -153,8 +168,8 @@ final class ThumbStore {
         guard let person = lock.held({ person }), let cookie = lock.held({ cookies[person] }) else { return }
         do {
             let wanted = try await listing(cookie)
-            let limit = Int64(Settings.storeLimitGB) << 30
-            var used = prune(person: person, wanted: wanted)
+            try Task.checkCancellation()
+            var used = try prune(person: person, wanted: wanted)
             let order = wanted.order
             for size in lock.held({ sizes }) {
                 let missing = order.filter { id in
@@ -165,7 +180,6 @@ final class ThumbStore {
                 for start in stride(from: 0, to: missing.count, by: 400) {
                     if Task.isCancelled { return }
                     if lock.held({ expensive }) { throw Gone(why: "paused on a metered network") }
-                    if used > limit { throw Gone(why: "full (\(Settings.storeLimitGB) GB); raise the limit in Settings") }
                     let slice = Array(missing[start..<min(start + 400, missing.count)])
                     // Four packs at a time, a hundred pictures each.
                     let added = try await withThrowingTaskGroup(of: Int64.self) { group in
@@ -222,7 +236,7 @@ final class ThumbStore {
             guard let page = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let items = page["items"] as? [[Any]] else { throw Gone(why: "the server's list could not be read") }
             for item in items {
-                guard item.count == 2, let id = item[0] as? Int, let version = item[1] as? String else { continue }
+                guard item.count == 2, let id = item[0] as? Int, let version = item[1] as? String else { throw Gone(why: "incomplete index") }
                 wanted.order.append(id)
                 wanted.versions[id] = version
             }
@@ -233,7 +247,10 @@ final class ThumbStore {
                 }
             }
             Self.say("Photo store: listing the library, \(wanted.order.count) so far")
-            guard let next = page["next"] as? Int else { return wanted }
+            if page["next"] is NSNull { return wanted }
+            guard let next = page["next"] as? Int, next > 0, before == 0 || next < before else {
+                throw Gone(why: "incomplete index")
+            }
             before = next
             try Task.checkCancellation()
         }
@@ -250,7 +267,8 @@ final class ThumbStore {
             at += 8
             guard at + length <= bytes.count else { break }
             if length > 0, let version = versions[id] {
-                write(Key(person: person, id: id, size: size, version: version), data.subdata(in: at..<at + length))
+                try Task.checkCancellation()
+                try write(Key(person: person, id: id, size: size, version: version), data.subdata(in: at..<at + length))
                 added += Int64(length)
             }
             at += length
@@ -258,30 +276,18 @@ final class ThumbStore {
         return added
     }
 
-    /// Clears out what is no longer listed (a new version, something hidden
-    /// or deleted since) and says how much the rest takes. Once per start.
-    private func prune(person: Int, wanted: Wanted) -> Int64 {
-        let base = root.appendingPathComponent("p\(person)", isDirectory: true)
-        let first = lock.held { pruned.insert(person).inserted }
-        var used: Int64 = 0
-        guard let walk = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else {
-            return 0
-        }
-        for case let file as URL in walk {
-            guard let values = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
-                  values.isRegularFile == true else { continue }
-            let name = file.lastPathComponent
-            if first {
-                let parts = name.split(separator: "-", maxSplits: 1).map(String.init)
-                let keepIt = parts.count == 2 && Int(parts[0]).flatMap { wanted.versions[$0] }.map { Self.safe($0) == parts[1] } == true
-                if !keepIt {
-                    try? FileManager.default.removeItem(at: file)
-                    continue
+    private func prune(person: Int, wanted: Wanted) throws -> Int64 {
+        let prefix = root.appendingPathComponent("p\(person)", isDirectory: true).path + "/"
+        do {
+            return try Self.budget.reconcile(limit: Self.limit) { file in
+                guard file.path.hasPrefix(prefix) else { return true }
+                let parts = file.lastPathComponent.split(separator: "-", maxSplits: 1)
+                guard parts.count == 2, let id = Int(parts[0]), let version = wanted.versions[id] else {
+                    return false
                 }
+                return Self.safe(version) == parts[1]
             }
-            used += Int64(values.fileSize ?? 0)
-        }
-        return used
+        } catch { throw Gone(why: "could not refresh the store (\(error.localizedDescription))") }
     }
 
     static func bytes(_ n: Int64) -> String {

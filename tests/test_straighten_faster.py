@@ -326,3 +326,55 @@ def test_straighten_every_one_waiting_in_one_press(as_admin, app):
     assert calls == [(None, 0.0)]
     # Without it, nothing chosen and no confidence is still refused.
     assert as_admin.post("/api/straighten/apply", json={}).status_code == 400
+
+
+def test_review_rejects_a_stale_snapshot_and_busy_worker(straightener, monkeypatch):
+    job, cfg, conn = straightener
+    ids = _proposed(job, cfg, conn)
+    _, snapshot = straighten.pending_snapshot(conn)
+    with monkeypatch.context() as patch:
+        patch.setattr(job, "_start", lambda *args: False)
+        assert not job.apply(ids[1:], skipped=ids[:1], snapshot=snapshot)
+    assert straighten.pending_snapshot(conn)[1] == snapshot
+    job.dismiss(ids[-1:])
+    assert job.apply(ids[1:], skipped=ids[:1], snapshot=snapshot)
+    _run(job)
+    assert job.progress.snapshot()["status"] == "error"
+    assert ids[0] in straighten.pending_snapshot(conn)[0]
+
+
+def test_review_saves_dismissals_and_one_undo_batch(straightener):
+    job, cfg, conn = straightener
+    ids = _proposed(job, cfg, conn)
+    _, snapshot = straighten.pending_snapshot(conn)
+    assert job.apply(ids[1:], skipped=ids[:1], snapshot=snapshot)
+    _run(job)
+    assert job.progress.snapshot()["applied"] == len(ids) - 1
+    assert conn.execute("SELECT status FROM orientation_proposals WHERE asset_id=?",
+                        (ids[0],)).fetchone()[0] == "dismissed"
+    assert job.undo_in_background()["count"] == len(ids) - 1
+    _run(job)
+
+
+def test_review_api_rejects_changed_or_invalid_selection(as_admin):
+    result = as_admin.get("/api/straighten/proposals").get_json()
+    assert len(result["snapshot"]) == 64
+    url = "/api/straighten/apply"
+    assert as_admin.post(url, json={"every": True, "snapshot": "old"}).status_code == 409
+    assert as_admin.post(url, json={"every": "false"}).status_code == 400
+    assert as_admin.post(url, json={"ids": [1], "skipped": [1]}).status_code == 400
+
+
+def test_review_rolls_back_skips_if_resume_record_fails(straightener, monkeypatch):
+    job, cfg, conn = straightener
+    ids = _proposed(job, cfg, conn)
+    _, snapshot = straighten.pending_snapshot(conn)
+
+    def fail(*args):
+        raise OSError("simulated disk full")
+
+    monkeypatch.setattr(resume, "want", fail)
+    assert job.apply(ids[1:], skipped=ids[:1], snapshot=snapshot)
+    _run(job)
+    assert job.progress.snapshot()["status"] == "error"
+    assert straighten.pending_snapshot(conn)[1] == snapshot

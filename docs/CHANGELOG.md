@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.4.1 — Release candidate
+
+- Folder selection rejects embedded NUL characters consistently during library setup, archive adoption and offsite restore. The second-copy status distinguishes a missing folder on a connected drive from a disconnected drive.
+- **Check the copy** begins at the first recorded file. Scheduled checks resume interrupted work, even after a disconnect before the first checkpoint. Empty checks preserve the previous result. An unexpected copy ID stops the operation. Restore reports interruptions and counts when the share disappears.
+- **Straighten** submits the selection and skipped photographs together. Refresh a changed proposal list before applying it. Busy or stale requests leave the review untouched.
+- **Ninaivu Viewer** reconciles thumbnails on each complete refresh. Browsing and background downloads share a storage budget. Failed writes are reported and browsing can replace older cached photos.
+
 ## 5.4.0 — 30 November 2026
 
 - **Straighten every photograph waiting in one press.** The Straighten page shows the 200 clearest of what waits for review, and its button turned only those: with 1,475 waiting it read "Straighten all 200" and took seven presses. With more waiting than it shows, the page now has **Straighten all 1,475** (less any shown photograph clicked to skip), which asks once and turns every one as one batch that Undo puts back; the button for the shown ones reads **Straighten these 200**. `tests/test_straighten_faster.py` keeps it.

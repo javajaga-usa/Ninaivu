@@ -179,6 +179,8 @@ def away(folder: str, mount: str = "", fstype: str = "") -> Said | None:
         return Said("The network share at {where} is not connected. Connect to it again "
                     "(on a Mac: Finder, Go, Connect to Server) and the copy carries on "
                     "by itself within ten minutes.", where=where)
+    if where and Path(where).is_dir() and not roots_kit.ghost_volume(Path(where)):
+        return Said("That folder is not there. Is the disk plugged in?")
     if where and where not in ("/", "\\"):
         return Said("The disk at {where} is not plugged in. Plug it in and the copy "
                     "carries on by itself within ten minutes.", where=where)

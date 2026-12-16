@@ -147,7 +147,9 @@ install -m 0644 "$here/original_path.py" "$app/Contents/Resources/original_path.
 "$py" -c "import tkinter" || { echo "the bundled Python has no Tk; the Control Panel needs it" >&2; exit 1; }
 
 # 3. The icon and the plist.
-iconutil -c icns "$here/ninaivu.iconset" -o "$app/Contents/Resources/ninaivu.icns"
+if ! iconutil -c icns "$here/ninaivu.iconset" -o "$app/Contents/Resources/ninaivu.icns"; then
+    python3 "$root/installers/macos/pack_icon.py" "$root/installers/macos/ninaivu.iconset" "$app/Contents/Resources/ninaivu.icns"
+fi
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

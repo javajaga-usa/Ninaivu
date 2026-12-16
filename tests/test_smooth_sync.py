@@ -447,7 +447,7 @@ def test_a_check_of_the_copy_carries_on_where_it_stopped(second, monkeypatch):
     _go(mirror, mirror.start)
     assert not mirror.due()
     read.clear()
-    status = _go(mirror, mirror.verify)
+    status = _go(mirror, lambda: mirror.verify(daily=True))
     assert len(read) == len(rows) - 2, "started again from the top"
     assert "Every one read back intact" in status["message"]
     assert status["last_verified"] and not mirror._meta(mirror._db(), "verify_cursor")

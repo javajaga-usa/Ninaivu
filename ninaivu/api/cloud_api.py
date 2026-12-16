@@ -40,7 +40,7 @@ from ..cloud import service as cloud_service
 from ..server.auth import current_user, require_admin
 from ..cloud import approvals, drive, keyring, limits
 from ..cloud.rules import KINDS, Rules, clean_folders, clean_words
-from ._body import json_body, json_object
+from ._body import json_body, json_object, validate_folder_text
 
 log = logging.getLogger(__name__)
 
@@ -1284,6 +1284,7 @@ def offsite_restore():
     folder = data.get("folder", "") if isinstance(data, dict) else ""
     if not isinstance(folder, str) or not folder.strip():
         return jsonify({"error": "Choose a folder to put the files in.", "status": 400}), 400
+    validate_folder_text(folder)
     cfg = _cfg()
     chosen = Path(folder).expanduser().resolve()
     for root in cfg.library_roots:
