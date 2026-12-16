@@ -16,7 +16,12 @@ try {
     await signInAtHome(page);
     await page.waitForSelector('#grid .cell');
     ok('dock follows viewport ' + width, await page.isVisible('#family-dock') === mobile);
+    const sample = page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname === '/api/segments' && url.searchParams.get('limit') === '120';
+    });
     await page.click(mobile ? '#family-dock [data-go="home"]' : '#nav-home');
+    await sample;
     await page.waitForFunction(() => document.querySelector('#home-art img')?.naturalWidth > 0);
     const bounds = await page.evaluate(() => {
       const home = document.querySelector('#family-home');

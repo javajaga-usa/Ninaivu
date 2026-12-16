@@ -1178,12 +1178,15 @@ async function reload({ resetScroll = false } = {}) {
   const filters = currentFilters();
   // An in-place refresh must hand back as much as was already held, or the
   // grid shrinks under a person scrolled deep into it and loses their place.
-  const held = resetScroll ? 0 : grid.layout.cells.length;
+  // The Home carousel needs only a small sample. A filter or the gallery
+  // tab starts a new query with the regular paging and timeline behaviour.
+  const spotlight = state.view === 'home' && !anyFilter();
+  const held = resetScroll || spotlight ? 0 : grid.layout.cells.length;
   paging = { next: null, filters, signal, loading: false };
 
   try {
     const data = await api.segments(filters, signal, {
-      limit: Math.min(GALLERY_MAX_PAGE, Math.max(GALLERY_PAGE, held)),
+      limit: spotlight ? 120 : Math.min(GALLERY_MAX_PAGE, Math.max(GALLERY_PAGE, held)),
     });
     const segments = data.segments;
     let { next_offset: next } = data;
@@ -1202,7 +1205,7 @@ async function reload({ resetScroll = false } = {}) {
     showVideoMoments(filters.q || '', !data.total);
     paging.next = next;
     grid.setData(segments, { resetScroll });
-    if (state.view === 'home' && !anyFilter()) {
+    if (spotlight) {
       familyHome.show(segments, activeMemories, resetScroll);
     }
     keepForOffline(filters, segments, data.thumb_sizes);
@@ -1259,8 +1262,10 @@ async function reload({ resetScroll = false } = {}) {
   document.querySelector('.week-card')?.classList.toggle('aside', anyFilter() || !homeView());
   showMemoriesBanner();
   loadDuplicatesIfNeeded();
-  loadMoreIfNear();
-  fillTimeline();
+  if ($('#family-home').hidden) {
+    loadMoreIfNear();
+    fillTimeline();
+  }
 }
 
 /** Fetch the next piece once the scroll is within a few screens of the end.
