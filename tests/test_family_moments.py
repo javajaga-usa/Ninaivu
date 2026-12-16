@@ -106,6 +106,8 @@ def test_on_this_day_and_stories_come_first(as_family, switched_on, people):
     then = f"{today.year - 4}-{today.month:02d}-{today.day:02d}"
     conn.execute("UPDATE assets SET date_key=? WHERE id=?", (then, ids[0]))
     conn.commit()
+    # The shuffle can pick this same picture even if the date lookup is empty.
+    assert ids[0] in frame._on_this_day_ids(conn, [switched_on.active_root], today, 100)
     told = as_family.post(f"/api/asset/{ids[1]}/stories",
                           data={"audio": (io.BytesIO(WEBM), "s.webm", "audio/webm"),
                                 "text": "Appa's first scooter, outside the old house"},
