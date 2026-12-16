@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.5.0 — Release candidate
+
+- **Home** offers a rotating selection of visible photographs, recent additions, On This Day and albums. Open it from the sidebar or the phone dock. Memories remains the default until a profile chooses Home on this device.
+- Return to a gallery or album with **Continue browsing**, pin favourite albums locally, and jump to search from the phone dock. The viewer adapts its background to the current photo. Reduced motion keeps the controls visible.
+- Includes the 5.4.1 stability changes below.
+
 ## 5.4.1 — Release candidate
 
 - Folder selection rejects embedded NUL characters consistently during library setup, archive adoption and offsite restore. The second-copy status distinguishes a missing folder on a connected drive from a disconnected drive.

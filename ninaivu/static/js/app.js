@@ -6,6 +6,7 @@ import {
 import { fetchActivity, renderActivity } from './activity.js';
 import * as i18n from './i18n.js';
 import { Grid, mergeSegments } from './grid.js';
+import { familyHome, wireFamilyHome } from './gallery/home.js';
 import { Viewer } from './viewer.js';
 import { MODES, scrubberTicks, sectionAt } from './layout.js';
 import {
@@ -100,6 +101,7 @@ connectSelection({
 
 /* The sidebar (gallery/sidebar.js) is given what it needs of the gallery. */
 connectSidebar({
+  albumsChanged: () => familyHome.albums(state.albums),
   grid: () => grid,
   viewer: () => viewer,
   reload: (options) => reload(options),
@@ -217,6 +219,8 @@ async function init() {
   viewer.onChange = () => { reload(); };
 
   wireChrome();
+  wireFamilyHome((ids, index) => viewer.open(ids, index));
+  $('#home-resume').onclick = resumeGallery;
   wireGrid();
   wireViewer();
   wireKeyboard();
@@ -349,6 +353,12 @@ function dropStaleWorkers() {
 /* Signing out wipes what was cached, so the next person to pick up the tablet
    starts clean rather than seeing a stranger's thumbnails. */
 function forgetCachedShell() {
+  previousGallery = null;
+  activeMemories = [];
+  state.albums = [];
+  searchController?.abort();
+  sidebarViewer += 1;
+  familyHome.reset();
   try {
     navigator.serviceWorker?.controller?.postMessage('ninaivu:forget');
   } catch { /* no worker, nothing to forget */ }
@@ -391,6 +401,7 @@ function watchSearchHint() {
     // What the page built itself, as opposed to what apply() redraws.
     renderOccasions();
     renderAlbums();
+    if (!$('#family-home').hidden) familyHome.show(grid.segments, activeMemories, false);
     grid?.relabel?.();
     if (grid?.layout) buildScrubber();
     renderLibraryName();
@@ -714,9 +725,18 @@ function bootDone() {
 }
 
 async function start(user) {
+  searchController?.abort();
+  previousGallery = null;
   state.user = user || { role: 'guest', anonymous: true, can: {} };
   // Somebody new is viewing: what was asked for the last viewer is not theirs.
   sidebarViewer += 1;
+  state.albums = [];
+  activeMemories = [];
+  familyHome.reset();
+  if (state.view === 'home' || (state.view === 'moments' && !anyFilter())) {
+    state.view = familyHome.preferred() ? 'home' : 'moments';
+    document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
+  }
   forgetInflight();
   // Whoever was here before may have been somebody else: see Viewer.forget.
   viewer?.forget();
@@ -1113,7 +1133,7 @@ function keepForOffline(filters, segments, sizes) {
 /** The two views that are the gallery itself rather than a part of it:
  *  Memories (the first, and the default) and All media. */
 function homeView() {
-  return state.view === 'moments' || state.view === 'all';
+  return state.view === 'home' || state.view === 'moments' || state.view === 'all';
 }
 
 function currentFilters() {
@@ -1125,6 +1145,12 @@ function currentFilters() {
   if (state.view === 'audio') filters.kinds = ['audio'];
   if (state.view === 'duplicates') filters.duplicates = true;
   if (state.view === 'documents') filters.screens = true;
+  if (state.view === 'home' && !anyFilter()) {
+    // A random gallery sort would disable pagination and load the entire library.
+    filters.sort = 'added_desc';
+    filters.kinds = ['picture', 'video'];
+    filters.noScreens = true;
+  }
   if (state.view === 'moments') {
     // Memories, the family app's first view: photographs and videos, and
     // no screenshot or document among them (user, 25 November 2026).
@@ -1146,7 +1172,17 @@ function currentFilters() {
  * background rescan, a viewer mutation syncing back. See Grid.setData().
  */
 async function reload({ resetScroll = false } = {}) {
+  searchController?.abort();
+  familyHome.sync(anyFilter());
+  $('#home-resume').hidden = !previousGallery;
   if (!state.status?.has_library) {
+    familyHome.reset();
+    previousGallery = null;
+    activeMemories = [];
+    state.albums = [];
+    sidebarViewer += 1;
+    grid.setData([], { resetScroll: true });
+    setLoading(false);
     showEmpty(
       i18n.t('No library folder yet'),
       state.user?.can?.manage_library
@@ -1157,19 +1193,22 @@ async function reload({ resetScroll = false } = {}) {
     return;
   }
   setLoading(true);
-  searchController?.abort();
   searchController = new AbortController();
   const signal = searchController.signal;
   const filters = currentFilters();
   // An in-place refresh must hand back as much as was already held, or the
   // grid shrinks under a person scrolled deep into it and loses their place.
-  const held = resetScroll ? 0 : grid.layout.cells.length;
+  // The Home carousel needs only a small sample. A filter or the gallery
+  // tab starts a new query with the regular paging and timeline behaviour.
+  const spotlight = state.view === 'home' && !anyFilter();
+  const held = resetScroll || spotlight ? 0 : grid.layout.cells.length;
   paging = { next: null, filters, signal, loading: false };
 
   try {
     const data = await api.segments(filters, signal, {
-      limit: Math.min(GALLERY_MAX_PAGE, Math.max(GALLERY_PAGE, held)),
+      limit: spotlight ? 120 : Math.min(GALLERY_MAX_PAGE, Math.max(GALLERY_PAGE, held)),
     });
+    if (signal.aborted) return;
     const segments = data.segments;
     let { next_offset: next } = data;
     while (next != null && next < held) {
@@ -1179,6 +1218,7 @@ async function reload({ resetScroll = false } = {}) {
       mergeSegments(segments, more.segments);
       next = more.next_offset;
     }
+    if (signal.aborted) return;
     state.semantic = data.semantic;
     $('#search-mode').hidden = !data.semantic;
     // Asked for any words: the server answers with nothing when no picture
@@ -1186,6 +1226,16 @@ async function reload({ resetScroll = false } = {}) {
     showVideoMoments(filters.q || '', !data.total);
     paging.next = next;
     grid.setData(segments, { resetScroll });
+    if (spotlight) {
+      familyHome.show(segments, activeMemories, resetScroll);
+      if (next != null && !$('#family-home').hidden) {
+        // A second bounded page from the other end of the timeline gives
+        // a large recent import some older company. Never delay first paint.
+        api.segments({ ...filters, kinds: ['picture'], sort: 'date_asc' }, signal, { limit: 24 }).then((older) => {
+          if (!signal.aborted) familyHome.older(older.segments);
+        }).catch(() => { /* Keep the first page if offline. */ });
+      }
+    }
     keepForOffline(filters, segments, data.thumb_sizes);
     rememberSkeleton();
     // A view opened again, or the app opened again, comes back where it was
@@ -1226,7 +1276,7 @@ async function reload({ resetScroll = false } = {}) {
       $('#empty').hidden = true;
     }
   } catch (error) {
-    if (error.name !== 'AbortError') {
+    if (!signal.aborted && error.name !== 'AbortError') {
       if (isNetworkFailure(error)) {
         setServerOffline();
       } else {
@@ -1234,20 +1284,24 @@ async function reload({ resetScroll = false } = {}) {
       }
     }
   } finally {
-    setLoading(false);
+    if (!signal.aborted) setLoading(false);
   }
+  if (signal.aborted) return;
   renderFilterBar();
   document.querySelector('.week-card')?.classList.toggle('aside', anyFilter() || !homeView());
   showMemoriesBanner();
   loadDuplicatesIfNeeded();
-  loadMoreIfNear();
-  fillTimeline();
+  if ($('#family-home').hidden) {
+    loadMoreIfNear();
+    fillTimeline();
+  }
 }
 
 /** Fetch the next piece once the scroll is within a few screens of the end.
  *  *at* is where the grid's last frame drew, when there is one: asking the
  *  scroller again just after it drew made the browser lay it all out twice. */
 async function loadMoreIfNear(at = null) {
+  if (!$('#family-home').hidden) return;
   const page = paging;
   if (page.next == null || page.loading || !page.signal || page.signal.aborted) return;
   const view = (at ? at.view : grid.scroller.clientHeight) || 1;
@@ -1408,6 +1462,29 @@ function showEmpty(title, text, { signIn = false, scene = 'filter', showAll = fa
    Chrome
    ======================================================================== */
 
+// Only retain navigation in this session. Existing per-profile gallery
+// anchors handle scroll restoration, including an album opened from Home.
+let previousGallery = null;
+
+function resumeGallery() {
+  if (!previousGallery) return;
+  const { view, filters } = previousGallery;
+  if (filters.album && !state.albums.some((album) => album.id === filters.album)) {
+    previousGallery = null;
+    $('#home-resume').hidden = true;
+    return;
+  }
+  state.view = view;
+  state.filters = { ...filters };
+  $('#search').value = filters.q;
+  $('#clear-search').hidden = !filters.q;
+  $('#sort').value = filters.sort;
+  document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  syncChips();
+  syncPrivateControls();
+  reload({ resetScroll: true });
+}
+
 function wireChrome() {
   $('#sidebar-toggle').onclick = () => {
     const shell = document.querySelector('.shell');
@@ -1440,7 +1517,7 @@ function wireChrome() {
   document.querySelector('.shell')?.addEventListener('click', (event) => {
     const shell = document.querySelector('.shell');
     if (!shell?.classList.contains('mobile-open')) return;
-    if (event.target.closest('.sidebar') || event.target.closest('#sidebar-toggle')) return;
+    if (event.target.closest('.sidebar') || event.target.closest('#sidebar-toggle, #family-dock')) return;
     shell.classList.remove('mobile-open');
     $('#sidebar-toggle')?.setAttribute('aria-expanded', 'false');
   });
@@ -1518,12 +1595,24 @@ function wireChrome() {
         document.querySelector('.shell').classList.remove('mobile-open');
         return;
       }
+      const fromHome = state.view === 'home';
+      if (button.dataset.view === 'home' && (!fromHome || anyFilter()) && grid.layout.cells.length) {
+        rememberPlace();
+        previousGallery = { view: state.view, filters: { ...state.filters } };
+      }
       state.view = button.dataset.view;
       document.querySelectorAll('[data-view]').forEach(
         (b) => b.classList.toggle('active', b === button),
       );
       document.querySelector('.shell').classList.remove('mobile-open');
       syncPrivateControls();
+      $('#sidebar-toggle').setAttribute('aria-expanded', String(window.innerWidth > 900 && !$('.shell').classList.contains('collapsed')));
+      if (state.view === 'home' || fromHome) {
+        state.filters = { sort: state.filters.sort, favorites: false, duplicates: false, kinds: [] };
+        grid.clearSelection();
+        clearFilters();
+        return;
+      }
       reload({ resetScroll: true });
     };
   });
@@ -2010,6 +2099,7 @@ function placeKey(filters) {
 }
 
 function rememberPlace() {
+  if (!$('#family-home').hidden) return;
   if (!paging.filters || !grid.layout.cells.length) return;
   const at = grid.anchor();
   if (!at) return;
@@ -2523,6 +2613,7 @@ function wireKeyboard() {
 
     if (key === '?') { $('#help-modal').hidden = false; return; }
     if (key === 't') { cycleTheme(); return; }
+    if (!$('#family-home').hidden && !['[', 'h'].includes(key)) return;
     if (key === 'j') { setLayout('justified'); return; }
     if (key === 'm') { setLayout('masonry'); return; }
     if (key === 'g') { setLayout('grid'); return; }
@@ -2774,6 +2865,7 @@ async function loadThenNow() {
 
 async function loadMemories() {
   activeMemories = [];
+  familyHome.memories([]);
   if (!state.status?.has_library) return;
   loadThenNow();
   try {
@@ -2791,6 +2883,7 @@ async function loadMemories() {
     }
     if (navMem) navMem.hidden = false;
     activeMemories = data.items;
+    familyHome.memories(activeMemories);
     const countMem = $('#count-memories');
     if (countMem) countMem.textContent = String(data.total);
     if (!banner || !carousel) return;

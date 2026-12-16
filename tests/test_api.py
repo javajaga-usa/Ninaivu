@@ -390,3 +390,14 @@ def test_search_filters_apply_before_the_results_are_paged(app, client, scanned)
     assert sorted(seen) == [f"beach{n}.jpg" for n in range(4)]
     scores = [i["score"] for p in pages for i in p["items"]]
     assert scores == sorted(scores, reverse=True), "the ranking was lost"
+
+
+def test_home_recent_additions_are_bounded_and_ordered_by_import(client, scanned):
+    _, conn, _ = scanned
+    conn.execute("UPDATE assets SET added_at = 1")
+    oldest = conn.execute("SELECT id FROM assets ORDER BY captured_at, id LIMIT 1").fetchone()[0]
+    conn.execute("UPDATE assets SET added_at = 2 WHERE id = ?", (oldest,))
+    conn.commit()
+    page = client.get("/api/segments?sort=added_desc&limit=1").get_json()
+    assert page["segments"][0]["items"][0][0] == oldest
+    assert page["returned"] == page["next_offset"] == 1

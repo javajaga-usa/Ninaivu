@@ -30,6 +30,7 @@ from .db import (  # noqa: F401
 )
 
 _SORTS = {
+    "added_desc": "a.added_at DESC, a.id DESC",
     "date_desc": "COALESCE(a.captured_at, a.mtime) DESC, a.id DESC",
     "date_asc": "COALESCE(a.captured_at, a.mtime) ASC, a.id ASC",
     "name_asc": "a.filename COLLATE NOCASE ASC, a.id ASC",
