@@ -39,7 +39,7 @@ from . import ledger
 __all__ = ["Destination", "MirrorDestination", "SecondaryDestination", "OffsiteDestination",
            "DriveDestination", "KINDS", "KEEPS", "MUST_ENCRYPT", "ORIGINALS", "INDEX",
            "FAMILY_VIEW", "FILL_EVERY", "problems", "destinations", "refresh", "report",
-           "fill_job"]
+           "fill_job", "health_page"]
 
 #: What a destination may be.
 KINDS = ("folder", "secondary", "s3", "drive")
@@ -145,7 +145,8 @@ class MirrorDestination(_Adapter):
         s = self.engine.status()
         return self._shape(on=s["enabled"], running=s["running"], problem=s["problem"],
                            last_finished=s["last_finished"], error=s["error"],
-                           where=s["folder"], last_verified=s["last_verified"])
+                           where=s["folder"], last_verified=s["last_verified"],
+                           last_attempt=s.get("last_attempt", 0.0))
 
     def restore_test(self) -> dict[str, Any]:
         """Every file on the disk read back and compared with its fingerprint."""
@@ -233,7 +234,8 @@ class OffsiteDestination(_Adapter):
     def status(self) -> dict[str, Any]:
         s = self.engine.status()
         return self._shape(on=s["enabled"], running=s["running"], problem=s["problem"],
-                           last_finished=s["last_run"], error=s["error"], where=s["where"])
+                           last_finished=s["last_run"], error=s["error"], where=s["where"],
+                           last_attempt=s.get("last_attempt", 0.0))
 
     def restore_test(self) -> dict[str, Any]:
         """A small random sample of the photographs restored from there into
@@ -345,8 +347,18 @@ def fill_job(services):
     cfg = services.cfg
 
     def fill() -> None:
-        refresh(db.connect(cfg.db_path), destinations(services), cfg.state_dir,
-                now=time.time(), force=True)
+        conn = db.connect(cfg.db_path)
+        dests = destinations(services)
+        refresh(conn, dests, cfg.state_dir, now=time.time(), force=True)
+        # And, with the ledger fresh, whether any copy has stopped getting
+        # anywhere: sent once (the notifications keep it from repeating).
+        try:
+            from . import health                                    # noqa: PLC0415
+            page = health_page(services, conn, dests=dests)
+            health.tell_if_stalled(page, getattr(services, "_tell_somebody", None))
+        except Exception:                                           # noqa: BLE001
+            logging.getLogger(__name__).debug("could not look for stalled copies",
+                                              exc_info=True)
 
     return Job("copies-ledger", fill, every(FILL_EVERY, first=60.0), claims={INDEX_WRITE},
                log=logging.getLogger(__name__), failure="could not fill the copies ledger")
@@ -359,3 +371,24 @@ def report(conn: sqlite3.Connection, roots: list[str], dests: list[Destination])
     for dest in dests:
         out.append({**dest.status(), "ledger": dest.ledger(conn)})
     return {"headline": ledger.headline(conn, roots), "destinations": out}
+
+
+def health_page(services, conn: sqlite3.Connection, *, dests: list[Destination] | None = None,
+                now: float | None = None) -> dict[str, Any]:
+    """The backup health page (copies/health.py) from the running engines:
+    each destination's status and ledger, the drill's history, the
+    household's protection policy, and which library folders are connected."""
+    from ..storage import roots as roots_kit                        # noqa: PLC0415
+    from . import health                                            # noqa: PLC0415
+
+    cfg = services.cfg
+    roots = list(cfg.library_roots)
+    dests = destinations(services) if dests is None else dests
+    statuses = [{**dest.status(), "ledger": dest.ledger(conn)} for dest in dests]
+    drill = getattr(services, "backup_drill", None)
+    history = drill.history() if drill is not None else []
+    every = int(getattr(drill, "every_days", 0) or 0) if drill is not None else 0
+    present = [r for r in roots if roots_kit.root_present(r)]
+    return health.report(conn, roots, statuses, history=history, wanted=health.policy(cfg),
+                         drill_every_days=every, now=now, present=present,
+                         state_dir=cfg.state_dir)

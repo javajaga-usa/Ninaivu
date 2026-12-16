@@ -182,6 +182,10 @@ def test_only_events_a_person_would_act_on_exist():
         "disk_health", "restore_test",
         # The weekly backup drill bringing a copy's photographs back wrong.
         "backup_drill",
+        # The second copy and the off-site copy stopping, or the second
+        # copy's check finding bad files; and any copy that stopped getting
+        # anywhere (copies/health.py).
+        "second_copy", "offsite_failed", "copies_stalled",
         # Large files held back from the cloud until somebody says yes:
         # until somebody acts, they have no copy outside the house.
         "cloud_approval",

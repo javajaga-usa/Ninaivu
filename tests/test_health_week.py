@@ -36,7 +36,8 @@ def test_only_an_administrator_is_told(as_admin, as_family, as_guest, anon):
     answer = as_admin.get("/api/health/week?fresh=1")
     assert answer.status_code == 200
     body = answer.get_json()
-    assert [p["id"] for p in body["current"]["parts"]] == ["damaged", "space", "jobs", "drives", "drill"]
+    assert [p["id"] for p in body["current"]["parts"]] == ["damaged", "space", "jobs", "drives", "drill",
+                                                            "copies"]
     assert body["weeks"] == []
     for other in (as_family, as_guest, anon):
         assert other.get("/api/health/week").status_code in (401, 403)

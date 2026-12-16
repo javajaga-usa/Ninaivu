@@ -12,6 +12,9 @@ admin | GET                  | /api/admin/assignable | admin | reads | - | admin
 admin | GET                  | /api/admin/attention | admin | reads | - | admin.attention | -
 admin | GET                  | /api/admin/backup-drill | admin | reads | - | cloud.backup_drill | -
 admin | POST                 | /api/admin/backup-drill | admin | writes | same origin | cloud.backup_drill_run | -
+admin | GET                  | /api/admin/backup-health | admin | reads | - | cloud.backup_health | -
+admin | POST                 | /api/admin/backup-health/before-delete | admin | writes | same origin | cloud.backup_health_before_delete | -
+admin | GET                  | /api/admin/backup-health/gaps | admin | reads | - | cloud.backup_health_gaps | -
 admin | GET                  | /api/admin/backups | admin | reads | - | admin.backups | -
 admin | POST                 | /api/admin/backups/now | admin | writes | same origin | admin.backup_now | -
 admin | POST                 | /api/admin/backups/verify | admin | writes | same origin | admin.verify_backup | -

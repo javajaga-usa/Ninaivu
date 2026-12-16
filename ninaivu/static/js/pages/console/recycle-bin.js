@@ -15,6 +15,7 @@ const adminApi = {
   recycleBin: () => admin.getRecycle(),
   restoreDeleted: (ids) => admin.postRecycleRestore({ body: { ids } }),
   purgeDeleted: (ids, password) => admin.postRecyclePurge({ body: { ids, password } }),
+  beforeDelete: (ids) => admin.postAdminBackupHealthBeforeDelete({ body: { bin_ids: ids } }),
   rescan: (full) => admin.postScan({ body: { full } }),
 };
 
@@ -142,6 +143,18 @@ function purgeChosen() {
   $('#purge-what').textContent =
     plural(ids.length, i18n.key('1 file will be erased from the disk.'),
       i18n.key('{count} files will be erased from the disk.'));
+  // And, when it can be told, which of them no copy keeps (copies/health.py):
+  // erased, those are gone from everywhere.
+  const warn = $('#purge-policy');
+  if (warn) {
+    warn.hidden = true;
+    adminApi.beforeDelete(ids).then((impact) => {
+      if (!impact.no_copy || $('#purge-modal').hidden) return;
+      warn.textContent = i18n.t('{count} of these photographs are kept in no copy. Erased, they are gone from everywhere.',
+        { count: impact.no_copy });
+      warn.hidden = false;
+    }).catch(() => {});
+  }
   error.hidden = true;
   input.value = '';
   hideSecret(input);

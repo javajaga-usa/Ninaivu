@@ -168,6 +168,60 @@ the **Backup drill** line of the week's health digest on the Overview, and a
 scheduled drill that fails is sent to the notification address (event
 `backup_drill`) with the copies' names and counts only, never a path.
 
+Each photograph the drill restores is kept in its result with the
+fingerprint the restored bytes came to, so the record says what was
+compared and not only the verdict. The drill refuses to run if its
+temporary folder would be inside a library folder or the second copy's
+folder: it restores there and removes the folder afterwards.
+
+## Backup health: every copy on its own
+
+Admin → Health → **Backup health** shows the library and each place a copy is
+kept as rows of their own: the **library** (the originals), the **second
+disk**, **Google Drive**, the **off-site copy** and **the Secondary**. A
+photograph is one fingerprint, however many files in the library have its
+bytes, and it may be kept at several places at once.
+
+For each place:
+
+- **Keeps**: photographs (and bytes) the place keeps, out of the library's.
+- **Last reached**: when it last finished a run or took a file.
+- **Uploaded**: the other end took the file.
+- **Checked**: the copy's contents were compared with the photograph within
+  the last 90 days. The second disk reads every file back after copying and
+  the whole disk on a schedule; the Secondary confirms each fingerprint.
+  Google Drive and the off-site bucket only confirm they received the right
+  number of bytes, so for them this is shown as unknown, not as good news.
+- **Restored**: the last backup drill's sample from it, and how many matched.
+- **Still to go**: photographs owed, and about how long they take at the pace
+  of the place's recent transfers. A run under way that has recorded nothing
+  for an hour, or a place that runs by itself and has confirmed nothing for
+  three days with photographs owed, is **stalled**. A place that failed and is
+  being tried again says when it was last tried.
+
+Evidence older than 90 days, a drill older than its schedule plus a week, and
+anything from a place that cannot be reached right now is shown as
+**unknown**.
+
+Above the table: how many photographs are kept nowhere but the library, and
+how many at fewer places than the household asks for
+(`backup_policy_copies`, copies besides the library, 2 by default; Advanced
+settings → Backup). Each list opens with a press. Below it: whether the
+totals add up (for every place, kept plus owed is the library's photographs;
+no copy plus one plus more is the same number; photographs not fingerprinted
+yet are counted on their own).
+
+Before deleting files from the second copy, the password box says how many of
+those photographs would be left with no other copy, or below the policy,
+until the next run copies them again. Before erasing files from the bin for
+good, it says how many are kept in no copy at all.
+
+A stalled copy is sent to the notification address once (event
+`copies_stalled`). The second copy stopping with an error, or its check
+finding damaged or missing files, is event `second_copy`; the off-site copy
+stopping or not reaching its destination is `offsite_failed`. The week's
+health digest has a sixth part, **Copies**, with the same counts.
+
 ## Checking an ordinary second copy
 
 **Check the copy** reads from the beginning, including files already checked

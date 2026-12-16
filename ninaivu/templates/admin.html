@@ -1806,6 +1806,46 @@
       <div class="cards" id="copies-destinations"></div>
     </div>
 
+    <div class="block" id="bh-block">
+      <div class="block-head">
+        <div>
+          <h2 data-i18n="Backup health">Backup health</h2>
+          <p class="hint" data-i18n="Each place a copy is kept, on its own: what it keeps and still owes, when it was last reached, and how sure we are. Uploaded means the other end took the file; checked means its contents were compared since; restored means a sample was brought back and matched. Evidence that is old, or from a copy that cannot be reached now, is shown as unknown.">Each place a copy is kept, on its own: what it keeps and
+            still owes, when it was last reached, and how sure we are. Uploaded
+            means the other end took the file; checked means its contents were
+            compared since; restored means a sample was brought back and
+            matched. Evidence that is old, or from a copy that cannot be
+            reached now, is shown as unknown.</p>
+        </div>
+        <div class="fold-actions">
+          <button class="btn ghost small" id="bh-refresh" type="button" data-i18n="Refresh">Refresh</button>
+        </div>
+      </div>
+      <p class="bh-headline" id="bh-headline" role="status" aria-live="polite"></p>
+      <div class="bh-table-wrap">
+        <table class="bh-table" id="bh-table">
+          <thead>
+            <tr>
+              <th scope="col" data-i18n="Place">Place</th>
+              <th scope="col" data-i18n="Keeps">Keeps</th>
+              <th scope="col" data-i18n="Last reached">Last reached</th>
+              <th scope="col" data-i18n="Uploaded">Uploaded</th>
+              <th scope="col" data-i18n="Checked">Checked</th>
+              <th scope="col" data-i18n="Restored">Restored</th>
+              <th scope="col" data-i18n="Still to go">Still to go</th>
+            </tr>
+          </thead>
+          <tbody id="bh-rows"></tbody>
+        </table>
+      </div>
+      <div class="bh-gaps" id="bh-gaps">
+        <button class="btn ghost small" id="bh-none" type="button" hidden></button>
+        <button class="btn ghost small" id="bh-one" type="button" hidden></button>
+      </div>
+      <ul class="bh-list" id="bh-list" hidden></ul>
+      <p class="hint subtle" id="bh-policy"></p>
+    </div>
+
     <div class="block" id="drill-block">
       <div class="block-head">
         <div>
@@ -2991,6 +3031,7 @@
   <div class="modal-card narrow">
     <h2 id="purge-title" data-i18n="Erase these for good?">Erase these for good?</h2>
     <p class="hint" id="purge-what"></p>
+    <p class="hint bad" id="purge-policy" role="alert" hidden></p>
     <p class="hint" data-i18n-rich="They are removed from the &lt;strong&gt;_deleted&lt;/strong&gt; folder on the disk. This cannot be undone. A copy already made on the second copy disk, in Google Drive or in the off-site copy stays there, and Ninaivu never puts these back into the library from it.">
       They are removed from the <strong>_deleted</strong> folder on the disk.
       This cannot be undone. A copy already made on the second copy disk, in

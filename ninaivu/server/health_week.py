@@ -8,7 +8,7 @@ was unplugged all week. Each of those is on a page of its own, and the
 administrator who opens the console once a week had to visit every one to
 find out.
 
-This gathers the last seven days into five parts, each with one of the
+This gathers the last seven days into six parts, each with one of the
 safety page's words (``ok``, ``attention``, ``problem``):
 
 * **damaged** — files the storage check found changed or unreadable this
@@ -22,7 +22,10 @@ safety page's words (``ok``, ``attention``, ``problem``):
 * **drives** — library folders that are not connected, and drives logging
   errors (where the computer records them);
 * **drill** — the latest backup drill (copies/drill.py), which runs by
-  itself once a week: whether every copy brought its photographs back.
+  itself once a week: whether every copy brought its photographs back;
+* **copies** — the copies as they stand (copies/health.py): photographs kept
+  nowhere but the library or at fewer places than the household asks for,
+  and copies that stopped getting anywhere or cannot be reached.
 
 It does no work of its own and changes nothing but its own small file
 (``health-week.json`` in the state folder): a reading of the free space every
@@ -501,9 +504,57 @@ def drill(services, conn: sqlite3.Connection, since: float, now: float) -> dict[
     return _part("drill", said("Backup drill"), status, lines, "health", numbers, items)
 
 
-PARTS: list[Callable[..., dict[str, Any]]] = [damaged, space, jobs, drives, drill]
+def copies(services, conn: sqlite3.Connection, since: float, now: float) -> dict[str, Any]:
+    """The copies of the library as they stand (copies/health.py): the
+    photographs kept nowhere but the library, those kept at fewer places
+    than the household asks for, and any copy that stopped getting anywhere
+    or cannot be reached."""
+    from .. import copies as copies_kit                             # noqa: PLC0415
+
+    page = copies_kit.health_page(services, conn, now=now)
+    gap = page["gaps"]
+    on = [p for p in page["places"][1:] if p["on"]]
+    stalled = [p for p in on if p["transfer"]["stalled"]]
+    away = [p for p in on if p["contact"]["state"] == "unavailable"]
+    numbers = {"photographs": page["photographs"], "fingerprinted": page["fingerprinted"],
+               "no_copy": gap["none"], "one_copy": gap["one"],
+               "below_policy": gap["below_policy"], "policy": gap["policy"],
+               "places_on": len(on), "stalled": len(stalled), "unavailable": len(away),
+               "reconciles": bool(page["reconciles"])}
+    items = [{"name": p["name"], "kept": int(p["coverage"].get("kept") or 0),
+              "owed": int(p["coverage"].get("owed") or 0), "contact": p["contact"]["state"],
+              "stalled": bool(p["transfer"]["stalled"])} for p in on]
+    lines = []
+    if not on:
+        lines.append(_line(said("No copy of the library is set up: every photograph is kept in one place only.")))
+        return _part("copies", said("Copies"), PROBLEM if page["photographs"] else ATTENTION,
+                     lines, "health", numbers, items)
+    status = OK
+    if gap["none"]:
+        status = PROBLEM
+        lines.append(_line(said("{count} photographs are kept nowhere but the library."),
+                           count=f"{gap['none']:,}"))
+    if gap["below_policy"] > gap["none"]:
+        status = status if status == PROBLEM else ATTENTION
+        lines.append(_line(said("{count} photographs are kept at fewer than {policy} other places."),
+                           count=f"{gap['below_policy'] - gap['none']:,}", policy=gap["policy"]))
+    if stalled:
+        status = status if status == PROBLEM else ATTENTION
+        lines.append(_line(said("{count} copies have stopped making progress."),
+                           count=len(stalled)))
+    if away:
+        status = status if status == PROBLEM else ATTENTION
+        lines.append(_line(said("{count} copies could not be reached."), count=len(away)))
+    if status == OK:
+        lines.append(_line(said("Every photograph is kept at {policy} or more other places."),
+                           policy=gap["policy"]))
+    return _part("copies", said("Copies"), status, lines, "health", numbers, items)
+
+
+PARTS: list[Callable[..., dict[str, Any]]] = [damaged, space, jobs, drives, drill, copies]
 _TITLES = {"damaged": said("Damaged files"), "space": said("Free space"),
-           "jobs": said("Failed jobs"), "drives": said("Drives"), "drill": said("Backup drill")}
+           "jobs": said("Failed jobs"), "drives": said("Drives"), "drill": said("Backup drill"),
+           "copies": said("Copies")}
 
 
 # ---------------------------------------------------------------------------
@@ -565,9 +616,23 @@ def message(digest: dict[str, Any]) -> tuple[str, str]:
         f"Library folders not connected: {int(drives_n.get('away', 0))}; "
         f"drives logging errors: {int(drives_n.get('failing', 0)) + int(drives_n.get('warning', 0))}",
         _drill_said(drill_n),
+        _copies_said(numbers.get("copies", {})),
         "The console's Overview has the whole week.",
     ])
     return f"Ninaivu's week: {digest['headline']}", detail
+
+
+def _copies_said(numbers: dict[str, Any]) -> str:
+    """The copies' line of the notification: counts only."""
+    if not numbers:
+        return "Copies: could not tell"
+    if not numbers.get("places_on"):
+        return "Copies: none is set up"
+    return (f"Copies: {int(numbers.get('no_copy', 0)):,} photographs kept nowhere but the "
+            f"library, {int(numbers.get('below_policy', 0)):,} below "
+            f"{int(numbers.get('policy', 0))} other places; "
+            f"{int(numbers.get('stalled', 0))} stalled, "
+            f"{int(numbers.get('unavailable', 0))} not reachable")
 
 
 def _drill_said(numbers: dict[str, Any]) -> str:

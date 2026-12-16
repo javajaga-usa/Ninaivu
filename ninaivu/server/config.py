@@ -535,6 +535,10 @@ class Config:
     #: days, when nobody is using the library. 0 is never; the button on the
     #: Health page always works.
     backup_drill_days: int = 7
+    #: Copies of every photograph the household wants besides the library
+    #: itself (copies/health.py): the Health page lists the photographs kept
+    #: at fewer places, and a delete that would leave one so asks first.
+    backup_policy_copies: int = 2
     #: Send a copy of the index (faces, albums, visibility, full paths — no
     #: secrets) to Drive at most this often, in hours, when it has changed.
     #: 0 turns it off. See ninaivu/cloud/index_copy.py.

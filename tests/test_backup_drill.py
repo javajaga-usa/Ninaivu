@@ -289,3 +289,30 @@ def test_the_schedule_is_on_the_supervisor_and_claims_only_the_network(drilled):
     assert [j.name for j in added] == [drill.BackupDrill.JOB]
     assert added[0].claims == frozenset({sup.NETWORK})
     keeper.stop()
+
+
+def test_each_restored_file_keeps_the_checksum_it_came_to(drilled):
+    result = _drill(drilled, mirror=drilled.mirror).run()
+    files = _copy(result, "mirror")["files"]
+    known = {r["rel_path"] for r in drilled.rows}
+    for item in files:
+        assert item["path"] in known
+        algo, _, digest = item["fingerprint"].partition(":")
+        assert algo and len(digest) == 64
+    # And it is in the kept record too.
+    kept = _drill(drilled).history()[0]
+    assert _copy(kept, "mirror")["files"][0]["fingerprint"] == files[0]["fingerprint"]
+
+
+def test_a_drill_will_not_restore_into_a_library_or_copy_folder(drilled):
+    inside = Path(drilled.cfg.roots[0]) / ".state"
+    drilled.cfg.state_dir = inside
+    before = _library_bytes(drilled)
+    result = _drill(drilled, mirror=drilled.mirror).run()
+    assert result["status"] == drill.ATTENTION
+    assert all("inside a library or copy folder" in c["reason"] for c in result["copies"])
+    assert not (inside / "backup-drill").exists()
+    assert _library_bytes(drilled) == before
+    # The second copy's folder is no place for it either.
+    drilled.cfg.state_dir = drilled.disk / "state"
+    assert _drill(drilled, mirror=drilled.mirror).isolated()
