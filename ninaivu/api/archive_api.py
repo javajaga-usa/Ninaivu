@@ -51,7 +51,7 @@ from ..archive.scanner import (MODE_COPY, MODE_DRY_RUN, MODE_VERIFY, ArchiveJob,
                               resolve_archive_destination, resume_scan,
                               start_scan, stop_scan)
 from ..server.auth import current_user, require_admin
-from ._body import json_body, json_object
+from ._body import json_body, json_object, validate_folder_text
 
 archive_bp = Blueprint("archive", __name__)
 
@@ -1409,6 +1409,7 @@ def adopt():
     destination = (data.get("path")
                    or adb.load_settings().get("destination_dir") or "").strip()
 
+    validate_folder_text(destination)
     if not destination:
         return jsonify({"error": "There is no finished archive to add yet."}), 400
 

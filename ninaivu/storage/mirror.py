@@ -422,6 +422,9 @@ class Mirror:
             pass
         if found and found == known:
             return
+        if known and found and known != found and self._meta(conn, "afresh") != "1":
+            raise OSError("The second copy has changed. Reconnect the original disk "
+                          "or explicitly select the new destination.")
         if known and not found and self._meta(conn, "afresh") != "1" \
                 and mirror_place.is_network(self._fstype_at(target)):
             # A share with nothing of the copy on it. A Linux VM sharing a
@@ -464,7 +467,7 @@ class Mirror:
         """What the record said about a copy that is no longer the one."""
         for key in ("layout", "flat_root", "looked_over", "last_verified", "verify_bad",
                     "verify_missing", "verify_checked", "verify_cursor", "verify_began",
-                    "verify_slice_at", "verify_swept", "last_finished"):
+                    "verify_slice_at", "verify_swept", "verify_pending", "last_finished"):
             self._set_meta(conn, key, "")
         self._flat_root = None
 
@@ -673,6 +676,9 @@ class Mirror:
                                  and not (folder / MARKER).is_file()
                                  and mirror_place.is_network(fstype)),
             "problem": problem,
+            "problem_code": ("destination_unavailable" if folder and not there else
+                             "configuration" if problem else ""),
+            "verify_pending": self._meta(conn, "verify_pending") == "1",
             "files": int(total), "bytes": int(size),
             "copied": int(copied), "copied_bytes": int(copied_size),
             "owed": int(total) - int(copied), "owed_bytes": owed_bytes,
@@ -916,6 +922,8 @@ class Mirror:
         if not conn.execute("SELECT 1 FROM mirror_copies LIMIT 1").fetchone():
             return False
         now = self._clock()
+        if self._meta(conn, "verify_pending") == "1":
+            return True
         if self._meta(conn, "verify_cursor"):
             # One part-way carries on: straight away after a stop or the copy,
             # and a day after the last day's share was read.
@@ -1120,6 +1128,11 @@ class Mirror:
             self._know_the_disk(conn, target)
             self._follow_moves(conn)
             now = self._clock()
+            # Manual checks always cover the whole copy. Scheduled work resumes
+            # even if the share dropped before the first file was checkpointed.
+            self._set_meta(conn, "verify_pending", "1")
+            if not daily:
+                self._set_meta(conn, "verify_cursor", "")
             # Carried on from where the last check stopped, with what it had
             # found so far: a whole disk read back takes many hours, and one
             # stopped (or set aside for the nightly copy) used to start again
@@ -1201,16 +1214,17 @@ class Mirror:
                 self._update(checked=checked)
             finished = True
             self._set_meta(conn, "verify_cursor", "")
-            self._set_meta(conn, "last_verified", self._clock())
-            self._set_meta(conn, "verify_slice_at", self._clock())
-            self._set_meta(conn, "verify_bad", bad)
-            self._set_meta(conn, "verify_missing", missing)
-            self._set_meta(conn, "verify_checked", checked)
+            self._set_meta(conn, "verify_pending", "")
             if not checked:
                 last["outcome"] = "nothing"
                 message = "Nothing is on the second copy yet to check. Copy now first."
                 return
             last["outcome"] = "done"
+            self._set_meta(conn, "verify_bad", bad)
+            self._set_meta(conn, "verify_missing", missing)
+            self._set_meta(conn, "verify_checked", checked)
+            self._set_meta(conn, "verify_slice_at", self._clock())
+            self._set_meta(conn, "last_verified", self._clock())
             message = f"Checked {checked:,} files on the second copy."
             message += (f" {bad:,} no longer matched and {missing:,} were missing; they are copied "
                         f"again on the next run." if bad or missing else " Every one read back intact.")
@@ -1250,6 +1264,8 @@ class Mirror:
                     self._save_verify_cursor(conn, where, bad, missing, checked)
                 except sqlite3.Error:
                     pass
+            if last["outcome"] == "slice" and conn is not None:
+                self._set_meta(conn, "verify_pending", "")
             last.update(checked=checked, bad=bad, missing=missing, finished=self._clock(),
                         to_check=self._state.get("to_check", 0))
             self._update(running=False, current="", waiting="", message=message, job="",
@@ -1386,6 +1402,8 @@ class Mirror:
                 partial: Path | None = None
                 try:
                     if not source.is_file():
+                        if not (target / MARKER).is_file():
+                            raise OSError("The second copy disconnected during restore.")
                         skipped += 1
                         continue
                     if gone and gone.holds(root, row["rel_path"], source.stat().st_size):
@@ -1431,6 +1449,8 @@ class Mirror:
                     if isinstance(exc, _Stop):
                         raise
                     failed += 1
+                    if not (target / MARKER).is_file():
+                        raise OSError("The second copy disconnected during restore.") from exc
                     log.warning("could not restore %s from the second copy: %s", row["rel_path"], exc)
             message = f"Put back {restored:,} files from the second copy."
             if failed:
@@ -1443,6 +1463,8 @@ class Mirror:
         except _Stop:
             message = f"Stopped after putting back {restored:,} files."
         except Exception as exc:                            # noqa: BLE001
+            message = (f"Restore interrupted. Restored {restored:,}, skipped {skipped:,}, "
+                       f"failed {failed:,}.")
             log.exception("the restore from the second copy stopped")
             self._update(error=f"The restore stopped: {exc}")
         finally:

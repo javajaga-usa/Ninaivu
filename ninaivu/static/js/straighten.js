@@ -195,6 +195,7 @@ export class StraightenPanel {
     const data = await json('/api/straighten/proposals?limit=200');
     this.state.items = data.items || [];
     this.state.total = data.total || 0;
+    this.state.snapshot = data.snapshot;
     // Everything is chosen to begin with: the common case is agreeing with a
     // survey and applying it, and making somebody tick two hundred boxes to
     // do that would be the same chore this feature exists to remove.
@@ -435,13 +436,8 @@ export class StraightenPanel {
     const skipped = this.state.items
       .map((i) => i.id).filter((id) => !this.state.chosen.has(id));
     try {
-      if (skipped.length) {
-        await json('/api/straighten/dismiss', {
-          method: 'POST', body: JSON.stringify({ ids: skipped }),
-        });
-      }
       await json('/api/straighten/apply', {
-        method: 'POST', body: JSON.stringify({ ids }),
+        method: 'POST', body: JSON.stringify({ ids, skipped, snapshot: this.state.snapshot }),
       });
       this.toast(ids.length === 1 ? i18n.t('Straightening 1 photograph.')
         : i18n.t('Straightening {count} photographs.', { count: ids.length }));
@@ -460,13 +456,8 @@ export class StraightenPanel {
     if (count <= 0) return;
     if (!window.confirm(i18n.t('Straighten all {count} photographs waiting? The last batch can always be undone.', { count }))) return;
     try {
-      if (skipped.length) {
-        await json('/api/straighten/dismiss', {
-          method: 'POST', body: JSON.stringify({ ids: skipped }),
-        });
-      }
       await json('/api/straighten/apply', {
-        method: 'POST', body: JSON.stringify({ every: true }),
+        method: 'POST', body: JSON.stringify({ every: true, skipped, snapshot: this.state.snapshot }),
       });
       this.toast(i18n.t('Straightening {count} photographs.', { count }));
       await this.refresh();

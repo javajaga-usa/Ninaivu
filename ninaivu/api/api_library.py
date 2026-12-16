@@ -17,7 +17,7 @@ from ..server import auth
 from ..server.auth import current_user, require_admin
 from ..storage import nested_roots
 from ..server.config import Config, default_browse_roots, is_browsable, is_forbidden_root, shell_namespace_hint
-from ._body import json_object
+from ._body import json_object, validate_folder_text
 
 # The blueprints and the shared helpers stay in api.py: these routes
 # are registered on the same two blueprints they always were, so every
@@ -333,6 +333,7 @@ def set_root():
     cfg = _cfg()
     data = json_object()
     raw = str(data.get("path", "")).strip()
+    validate_folder_text(raw)
     if not raw:
         return jsonify({"error": "Path required"}), 400
 

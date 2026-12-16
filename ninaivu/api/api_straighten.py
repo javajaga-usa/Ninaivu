@@ -135,17 +135,22 @@ def straighten_proposals():
     straighten.drop_outdated(conn)
     limit = min(max(_int_arg("limit", 60), 1), 200)
     offset = max(_int_arg("offset", 0), 0)
-    rows = conn.execute(
-        "SELECT p.asset_id, p.rotation, p.confidence, a.filename, a.folder, "
-        "       a.thumb, a.width, a.height, a.indexed_at "
-        "FROM orientation_proposals p JOIN assets a ON a.id=p.asset_id "
-        "WHERE p.status='pending' "
-        "ORDER BY p.confidence DESC, p.asset_id "
-        "LIMIT ? OFFSET ?", (limit, offset)).fetchall()
-    total = conn.execute("SELECT COUNT(*) n FROM orientation_proposals "
-                         "WHERE status='pending'").fetchone()["n"]
+    # Bind the visible page and the review token to one SQLite read snapshot.
+    conn.execute("SAVEPOINT review_page")
+    try:
+        rows = conn.execute(
+            "SELECT p.asset_id, p.rotation, p.confidence, a.filename, a.folder, "
+            "       a.thumb, a.width, a.height, a.indexed_at "
+            "FROM orientation_proposals p JOIN assets a ON a.id=p.asset_id "
+            "WHERE p.status='pending' "
+            "ORDER BY p.confidence DESC, p.asset_id "
+            "LIMIT ? OFFSET ?", (limit, offset)).fetchall()
+        pending, snapshot = straighten.pending_snapshot(conn)
+    finally:
+        conn.execute("RELEASE review_page")
     return jsonify({
-        "total": total,
+        "snapshot": snapshot,
+        "total": len(pending),
         "offset": offset,
         "items": [{
             "id": r["asset_id"],
@@ -174,11 +179,32 @@ def straighten_apply():
         return jsonify({"error": "A confidence is a number from 0 to 1."}), 400
     # "every": every photograph waiting, not only the ones the page shows
     # (it shows the 200 clearest), in one press.
-    every = bool(data.get("every"))
+    every = data.get("every", False)
+    if not isinstance(every, bool):
+        return jsonify({"error": "Choose whether to apply every proposal."}), 400
     if not ids and floor <= 0 and not every:
         return jsonify({"error": "Choose photographs, or a confidence to "
                                  "apply above."}), 400
-    started = _straightener().apply(None if every else (ids or None), floor)
+    options = {}
+    if "snapshot" in data or "skipped" in data:
+        raw = data.get("skipped", [])
+        skipped = _id_list({"ids": raw}, limit=None)
+        if not isinstance(raw, list) or len(skipped) != len(raw) or set(skipped).intersection(ids):
+            return jsonify({"error": "Invalid skipped photographs."}), 400
+        conn = _conn()
+        straighten.init_schema(conn)
+        pending, snapshot = straighten.pending_snapshot(conn)
+        if snapshot != data.get("snapshot") or not set(ids + skipped).issubset(pending):
+            return jsonify({"error": "The list changed. Refresh and review it again."}), 409
+        if every:
+            excluded = set(skipped)
+            ids = [i for i in pending if i not in excluded]
+        if not ids:
+            return jsonify({"error": "Choose photographs to straighten."}), 400
+        options = {"snapshot": snapshot, "skipped": skipped}
+    elif every:
+        ids = []
+    started = _straightener().apply(ids or None, floor, **options)
     if not started:
         return jsonify({"error": "A straightening pass is already running."}), 409
     auth.audit(_conn(), current_user().id, "straighten_apply",

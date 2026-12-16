@@ -28,6 +28,7 @@ months later.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 import time
@@ -285,6 +286,17 @@ def readers_for(cfg: Any, held: bool = False) -> int:
     except (TypeError, ValueError):
         workers = 1
     return max(1, min(MAX_READERS, workers // 2))
+
+
+def pending_snapshot(conn) -> tuple[list[int], str]:
+    """Bind a review to the exact proposals shown, including their versions."""
+    digest = hashlib.sha256()
+    ids = []
+    for row in conn.execute("SELECT asset_id, rotation, surveyed_at, indexed_at, confidence "
+                            "FROM orientation_proposals WHERE status='pending' ORDER BY asset_id"):
+        ids.append(row[0])
+        digest.update(repr(tuple(row)).encode("ascii"))
+    return ids, digest.hexdigest()
 
 
 class Straightener:
@@ -932,17 +944,19 @@ class Straightener:
     # -- applying ----------------------------------------------------------
 
     def apply(self, asset_ids: list[int] | None = None,
-              min_confidence: float = 0.0, batch: int | None = None) -> bool:
+              min_confidence: float = 0.0, batch: int | None = None, *,
+              skipped: list[int] | None = None, snapshot: str = "") -> bool:
         """Bake the approved turns into the index and the thumbnails.
 
         *batch* is for carrying on after a restart: the rest of the run joins
         the batch it started, so one Undo still puts back all of it.
         """
-        return self._start(lambda: self._apply(asset_ids, min_confidence, batch),
+        return self._start(lambda: self._apply(asset_ids, min_confidence, batch, skipped, snapshot),
                            "ninaivu-straighten-apply")
 
     def _apply(self, asset_ids: list[int] | None, min_confidence: float,
-               batch: int | None = None) -> None:
+               batch: int | None = None, skipped: list[int] | None = None,
+               snapshot: str = "") -> None:
         self.progress.reset("applying")
         self.progress._set(started_at=time.time(), phase="Turning photographs")
         conn = db.connect(self.cfg.db_path)
@@ -951,9 +965,25 @@ class Straightener:
             batch = int(conn.execute(
                 "SELECT COALESCE(MAX(batch),0)+1 FROM orientation_proposals"
             ).fetchone()[0])
-        resume.want(conn, RESUME_NAME, {"job": "apply", "ids": asset_ids or [],
-                                        "min_confidence": min_confidence,
-                                        "batch": batch})
+        # The worker owns the job now. Commit decisions and the restart
+        # record together so a refused or stale request cannot skip anything.
+        try:
+            with db._write_lock:
+                if snapshot and pending_snapshot(conn)[1] != snapshot:
+                    self.progress._set(status="error", ended_at=time.time(),
+                                       message="The list changed. Refresh and review it again.")
+                    return
+                if skipped:
+                    conn.executemany("UPDATE orientation_proposals SET status='dismissed' "
+                                     "WHERE status='pending' AND asset_id=?",
+                                     [(i,) for i in skipped])
+                resume.want(conn, RESUME_NAME, {"job": "apply", "ids": asset_ids or [],
+                                                "min_confidence": min_confidence,
+                                                "batch": batch})
+        except Exception as exc:
+            conn.rollback()
+            self._failed("apply", exc)
+            return
         failed = False
         try:
             self._apply_all(conn, asset_ids, min_confidence, batch)

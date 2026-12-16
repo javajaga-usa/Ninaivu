@@ -30,7 +30,9 @@ xcrun swiftc -O -swift-version 5 -target arm64-apple-macos13.0 \
     -o "$app/Contents/MacOS/NinaivuViewer" "$here"/Sources/*.swift
 
 # 2. The icon (the server app's own) and the plist.
-iconutil -c icns "$root/installers/macos/ninaivu.iconset" -o "$app/Contents/Resources/ninaivu.icns"
+if ! iconutil -c icns "$root/installers/macos/ninaivu.iconset" -o "$app/Contents/Resources/ninaivu.icns"; then
+    python3 "$root/installers/macos/pack_icon.py" "$root/installers/macos/ninaivu.iconset" "$app/Contents/Resources/ninaivu.icns"
+fi
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

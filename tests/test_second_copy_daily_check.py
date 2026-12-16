@@ -142,3 +142,50 @@ def test_a_share_that_stays_away_stops_the_check_and_marks_nothing_bad(second, m
     assert second.conn.execute("SELECT COUNT(*) FROM mirror_copies WHERE size=-1"
                                ).fetchone()[0] == 0, "a dropped share called files bad"
     marker.write_bytes(held)
+    assert mirror.verify_due(), "retry even when the share dropped before file one"
+
+
+def test_manual_verification_checks_a_previously_read_file(second, monkeypatch):
+    mirror = second.mirror
+    _go(mirror, mirror.start)
+    second.cfg.mirror_verify_days = 3
+    monkeypatch.setattr(mirror_mod, "SLICE_LEAST", 1)
+    read = _counting_reads(monkeypatch)
+    assert _go(mirror, lambda: mirror.verify(daily=True))["last"]["outcome"] == "slice"
+    first = read[0]
+    data = first.read_bytes()
+    first.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+    read.clear()
+    result = _go(mirror, mirror.verify)
+    assert first in read
+    assert result["verify_bad"] == 1
+    assert not result["verify_pending"]
+
+
+def test_a_foreign_marker_does_not_replace_the_record(second):
+    mirror = second.mirror
+    _go(mirror, mirror.start)
+    rows = _rows(second)
+    marker = second.disk / mirror_mod.MARKER
+    original = marker.read_bytes()
+    marker.write_text('{"id":"other-copy"}')
+    result = _go(mirror, mirror.verify)
+    assert "changed" in result["error"]
+    assert _rows(second) == rows
+    assert marker.read_text() == '{"id":"other-copy"}'
+    marker.write_bytes(original)
+    assert _go(mirror, mirror.verify)["last"]["outcome"] == "done"
+
+
+def test_empty_check_keeps_previous_result(second):
+    mirror = second.mirror
+    _go(mirror, mirror.start)
+    _go(mirror, mirror.verify)
+    conn = second.conn
+    keys = ("last_verified", "verify_checked", "verify_bad", "verify_missing")
+    before = [mirror._meta(conn, k) for k in keys]
+    second.now[0] += 5
+    conn.execute("DELETE FROM mirror_copies")
+    conn.commit()
+    assert _go(mirror, mirror.verify)["last"]["outcome"] == "nothing"
+    assert [mirror._meta(conn, k) for k in keys] == before

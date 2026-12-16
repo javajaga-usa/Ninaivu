@@ -26,7 +26,12 @@ def _sheets(template: str) -> list[str]:
 def test_both_apps_load_the_finish_last(template):
     sheets = _sheets(template)
     assert "style.css" in sheets
-    assert sheets[-1] == "premium.css", sheets
+    # Family Home (5.5) restyles the sidebar and theme colours on purpose, so
+    # its own sheet follows the finish; nothing else may.
+    after = [s for s in sheets if s != "family-home.css"]
+    assert after[-1] == "premium.css", sheets
+    if "family-home.css" in sheets:
+        assert sheets[-1] == "family-home.css", sheets
 
 
 def test_the_finish_never_hides_or_places_anything():
