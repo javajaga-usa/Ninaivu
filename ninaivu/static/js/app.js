@@ -861,6 +861,7 @@ function applyPermissions() {
 
   // Favourites and downloads are family-and-above.
   $('[data-view="favorites"]').hidden = !can.favorite;
+  $('#family-home [data-go="favorites"]').hidden = !can.favorite;
   // "Only to me" is for anybody with a profile of their own in the household.
   $('#nav-private').hidden = !can.keep_private;
   syncPrivateControls();
@@ -1177,6 +1178,7 @@ async function reload({ resetScroll = false } = {}) {
   $('#home-resume').hidden = !previousGallery;
   if (!state.status?.has_library) {
     familyHome.reset();
+    paging = { next: null, filters: null, signal: null, loading: false };
     previousGallery = null;
     activeMemories = [];
     state.albums = [];
@@ -1469,7 +1471,9 @@ let previousGallery = null;
 function resumeGallery() {
   if (!previousGallery) return;
   const { view, filters } = previousGallery;
-  if (filters.album && !state.albums.some((album) => album.id === filters.album)) {
+  const target = $('[data-view="' + view + '"]');
+  if (!target || target.hidden ||
+      (filters.album && !state.albums.some((album) => album.id === filters.album))) {
     previousGallery = null;
     $('#home-resume').hidden = true;
     return;
