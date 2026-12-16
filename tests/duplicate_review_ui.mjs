@@ -40,9 +40,12 @@ await page.keyboard.press('2');
 const chosen = await page.getAttribute('.dup-col.kept', 'data-id');
 ok('the number key chooses which to keep', chosen === String(group.items[1].id), chosen);
 
-await page.click('#dup-hide');
-await page.waitForFunction((id) => !document.querySelector(`.dup-col[data-id="${id}"]`)
-  || document.querySelectorAll('.dup-col').length !== 0, chosen, { timeout: 10000 });
+// Read the list once the decision has been answered, not while it is on its way.
+await Promise.all([
+  page.waitForResponse((r) => r.url().includes('/api/duplicates/review/decide')
+    && r.request().method() === 'POST', { timeout: 30000 }),
+  page.click('#dup-hide'),
+]);
 const after = await page.evaluate(async () => (await (await fetch('/api/duplicates/review')).json()));
 ok('the group is done', after.groups.every((g) => g.group !== group.group || g.items.length < 2),
   JSON.stringify(after.groups.map((g) => g.group)));
