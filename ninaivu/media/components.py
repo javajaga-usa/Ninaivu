@@ -162,7 +162,7 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         "label": said("iPhone photos (HEIC)"),
         "used_for": said("Opening the HEIC and HEIF photographs an iPhone takes."),
         "present": _package_present("pillow_heif"),
-        "requirement": "pillow-heif>=1.8.1,<2",
+        "requirement": "pillow-heif>=1.9.0,<2",
         "restart": True,
     },
     "opencv": {
@@ -198,7 +198,7 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         "label": said("Search by description"),
         "used_for": said('The image model: tags, finding "the beach at sunset" without anybody tagging it, and descriptions. About 2 GB installed, then a one-time download of the model itself at the next start. On a computer with less than 8 GB of memory and no graphics card Ninaivu keeps the light search even with this installed.'),
         "present": _package_present("open_clip"),
-        "requirement": "open_clip_torch>=4.2.2,<5",
+        "requirement": "open_clip_torch>=4.3.0,<5",
         # PyTorch first, from its own index: the processor-only build, which is
         # a fraction of the size of the default one with its graphics-card
         # libraries. The launcher's --ai auto does the same.
@@ -260,7 +260,7 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         "label": said("Writing in Tamil and English"),
         "used_for": said("The on-device AI engine's language runner (llama.cpp), which drafts the chapters of a memory film and will answer Ask Ninaivu. Built for this computer when installed (on a Mac it uses the graphics processor, and needs Apple's command-line tools); a few minutes to install. The model itself is on the AI models page."),
         "present": _package_present("llama_cpp"),
-        "requirement": "llama-cpp-python>=0.3.37,<0.4",
+        "requirement": "llama-cpp-python>=0.3.38,<0.4",
         # Read by the model host, a process of its own, which starts after the
         # install: nothing in the server needs restarting for it.
         "restart": False,
@@ -273,7 +273,7 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         "label": said("Letters read aloud in Tamil"),
         "used_for": said("Runs the Tamil voice that reads an old letter aloud (Letters read aloud, Advanced settings): transformers on PyTorch, in the engine's own process. About 2 GB installed with PyTorch; the voice itself is on the AI models page."),
         "present": _packages_present("torch", "transformers"),
-        "requirement": "transformers>=5.24.0,<6",
+        "requirement": "transformers>=5.27.1,<6",
         "also": ["--index-url", "https://download.pytorch.org/whl/cpu", "torch>=2.15.0,<3"],
         # Read by the model host, a process of its own, which starts after the
         # install: nothing in the server needs restarting for it.
@@ -284,7 +284,7 @@ CATALOGUE: dict[str, dict[str, Any]] = {
         "label": said("Voice stories as words"),
         "used_for": said("The on-device AI engine's speech reader, which writes down what is said in voice stories. It carries its own copy of the ONNX runtime and runs in the engine's own process. About 45 MB installed; the speech models are on the AI models page."),
         "present": _package_present("sherpa_onnx"),
-        "requirement": "sherpa-onnx>=2.0.2,<3",
+        "requirement": "sherpa-onnx>=2.0.3,<3",
         # Read by the model host, a process of its own, which starts after the
         # install: nothing in the server needs restarting for it.
         "restart": False,
