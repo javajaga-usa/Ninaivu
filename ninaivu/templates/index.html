@@ -294,6 +294,11 @@
           <svg viewBox="0 0 24 24" class="ico-moon"><path d="M20 14.5A8.5 8.5 0 1 1 10.2 4a7 7 0 0 0 9.8 10.5Z"/></svg>
           <span class="topbar-more-label" data-i18n="Toggle theme">Toggle theme</span>
         </button>
+        {# Optional colour themes on top of light or dark (5.8, app.js cycleAccent). #}
+        <button class="icon-btn" id="accent-btn" data-keep-open title="Colour theme" data-i18n-title="Colour theme" aria-label="Colour theme" data-i18n-label="Colour theme">
+          <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c1.4 0 2-1 2-2 0-1.4-1.2-1.6-1.2-2.8 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3Z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></svg>
+          <span class="topbar-more-label" data-i18n="Colour theme">Colour theme</span>
+        </button>
         <button class="icon-btn" id="help-btn" title="Keyboard shortcuts (?)" data-i18n-title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" data-i18n-label="Keyboard shortcuts">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 3.4 2.5c-.6.3-.9.8-.9 1.5v.5"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
           <span class="topbar-more-label" data-i18n="Keyboard shortcuts">Keyboard shortcuts</span>
@@ -617,8 +622,27 @@
       <div class="home-band" id="home-memories" hidden>
         <h2 data-i18n="On This Day">On This Day</h2><div class="home-row"></div>
       </div>
+      {# Discovery (5.8, static/js/gallery/home.js, api/api_discover.py): each
+         shelf only what this profile may open, and left out when empty. #}
+      <div class="home-band" id="home-older" hidden>
+        <h2 data-i18n="From years ago">From years ago</h2><div class="home-row"></div>
+      </div>
+      <div class="home-band" id="home-people" hidden>
+        <h2 data-i18n="People">People</h2><div class="home-row"></div>
+      </div>
       <div class="home-band" id="home-albums" hidden>
         <h2 data-i18n="Albums">Albums</h2><div class="home-row"></div>
+      </div>
+      <div class="home-band" id="home-trips" hidden>
+        <h2 data-i18n="Trips">Trips</h2><div class="home-row"></div>
+      </div>
+      <div class="home-band" id="home-places" hidden>
+        <div class="home-heading"><h2 data-i18n="Places">Places</h2>
+          <button id="home-map" hidden data-i18n="Open the map">Open the map</button></div>
+        <div class="home-row"></div>
+      </div>
+      <div class="home-band" id="home-activity" hidden>
+        <h2 data-i18n="Lately in the family">Lately in the family</h2><div class="home-row"></div>
       </div>
       <div class="home-band" id="home-photos">
         <div class="home-heading"><h2 data-i18n="Recently added">Recently added</h2>
@@ -806,6 +830,7 @@
       </button>
       <div class="viewer-tools-more" id="viewer-tools-more">
         <button class="icon-btn" id="v-edit" title="Edit photo" data-i18n-title="Edit photo" aria-label="Edit photo" data-i18n-label="Edit photo" hidden><svg viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l4-1L20 7l-4-4L4 15z"/></svg><span class="viewer-tools-more-label" data-i18n="Edit photo">Edit photo</span></button>
+        <button class="icon-btn" id="v-compare" title="Compare with the original" data-i18n-title="Compare with the original" aria-label="Compare with the original" data-i18n-label="Compare with the original" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 2v20"/><path d="m6 15 3-3 3 3" /></svg><span class="viewer-tools-more-label" data-i18n="Compare with the original">Compare with the original</span></button>
         <button class="icon-btn" id="v-colour" title="Add colour" data-i18n-title="Add colour" aria-label="Add colour" data-i18n-label="Add colour" hidden><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5C21 6.4 17 3 12 3Z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7" r="1.2" fill="currentColor"/><circle cx="15.5" cy="7.5" r="1.2" fill="currentColor"/></svg><span class="viewer-tools-more-label" data-i18n="Add colour">Add colour</span></button>
         <button class="icon-btn" id="v-talk" title="Talk about this photo" data-i18n-title="Talk about this photo" aria-label="Talk about this photo" data-i18n-label="Talk about this photo" aria-expanded="false" aria-controls="viewer-talk" hidden><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5Z"/><circle cx="9.5" cy="8.5" r="1.4"/><path d="m7 13 2.6-2.4 2 1.7 2.4-2.8L17 13"/></svg><span class="viewer-tools-more-label" data-i18n="Talk about this photo">Talk about this photo</span></button>
         <!-- Letters read aloud (static/js/letters.js): the words on the

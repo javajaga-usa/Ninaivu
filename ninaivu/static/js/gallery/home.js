@@ -1,15 +1,23 @@
 /** Home is a presentation of this profile's gallery response. No separate
  * feed, persisted media IDs or requests for original files. */
-import { thumbUrl } from '../api.js';
+import { home as homeApi, thumbUrl } from '../api.js';
 import * as i18n from '../i18n.js';
 import { state, store } from '../store.js';
 import { $ } from '../ui.js';
 
 let openPhotos;
+/** Where a discovery card leads (app.js): a person's photographs, a trip, a
+ *  place on the map, an album, and the TV slideshow of any of them. */
+let go = {};
 let recent = [];
+/** The discovery shelves' request, cancelled when Home is left or somebody
+ *  else signs in, so an old answer never lands on the next person's Home. */
+let discovering = null;
 const pinsKey = () => 'pinnedAlbums.' + state.user?.id;
 const panel = () => $('#family-home');
 const startupKey = () => 'home.' + state.user?.id;
+/** The discovery shelves, hidden until there is something in them. */
+const DISCOVERY = ['home-older', 'home-people', 'home-trips', 'home-places', 'home-activity'];
 
 function picture(item, size) {
   const img = document.createElement('img');
@@ -45,6 +53,89 @@ function row(selector, cards) {
   const section = $(selector);
   section.hidden = !cards.length;
   section.querySelector('.home-row').replaceChildren(...cards);
+}
+
+/** A card with a small "Play on TV" beside it, while the photo frame is on:
+ *  the slideshow of only what the card is (frame.js, `within`). */
+function withTv(button, within, name) {
+  if (!state.status?.moments?.frame || !go.tv) return button;
+  const tile = document.createElement('div');
+  tile.className = 'home-album';
+  const tv = document.createElement('button');
+  tv.className = 'home-pin home-tv';
+  tv.title = i18n.t('Play on TV');
+  tv.setAttribute('aria-label', i18n.t('Play on TV') + ' · ' + name);
+  tv.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M10.5 9v4.5L14 11.2z"/></svg>';
+  tv.onclick = () => go.tv(within);
+  tile.append(button, tv);
+  return tile;
+}
+
+/** A face in a circle for a person card, or their initials. */
+function faceCard(person, select) {
+  const button = card({}, person.name, i18n.t('{count} photographs', { count: Number(person.count).toLocaleString(i18n.locale()) }), select);
+  button.classList.add('home-person');
+  const cover = button.querySelector('span');
+  if (person.face) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.src = '/api/faces/thumb/' + Number(person.face);
+    img.onerror = () => { img.remove(); cover.textContent = person.name.slice(0, 1); };
+    cover.replaceChildren(img);
+  }
+  return button;
+}
+
+function tripLabel(trip) {
+  const dates = trip.started_at ? i18n.dateRange(trip.started_at, trip.ended_at || trip.started_at) : '';
+  return [trip.place || trip.title, dates].filter(Boolean);
+}
+
+/** Home's discovery shelves (api/api_discover.py). Each is already narrowed
+ *  to what this profile may open; an empty one is left out. */
+function discovered(data) {
+  const older = data.older || [];
+  const olderIds = older.map((item) => item.id);
+  row('#home-older', older.map((item, index) => card(item,
+    i18n.t('{years} years ago', { years: item.years_ago }),
+    [item.place, dateLabel(item.date)].filter(Boolean).join(' · '),
+    () => openPhotos(olderIds, index))));
+  row('#home-people', (data.people || []).map((person) => withTv(
+    faceCard(person, () => go.person?.(person.id)), { person: person.id }, person.name)));
+  row('#home-trips', (data.trips || []).map((trip) => {
+    const [title, dates = ''] = tripLabel(trip);
+    return withTv(card({ id: trip.cover }, title || dates, title ? dates : i18n.items(trip.count),
+      () => go.trip?.(trip.id)), { occasion: trip.id }, title || dates);
+  }));
+  row('#home-places', (data.places || []).map((place) => {
+    const name = place.city || place.country;
+    return withTv(card({ id: place.cover }, name,
+      [place.city ? place.country : '', i18n.items(place.count)].filter(Boolean).join(' · '),
+      () => go.place?.(place)), { place: name }, name);
+  }));
+  $('#home-map').hidden = !(data.places || []).length;
+  row('#home-activity', (data.activity || []).map((entry) => {
+    const when = new Date(entry.at * 1000).toLocaleDateString(i18n.locale(), { month: 'short', day: 'numeric' });
+    if (entry.kind === 'album') {
+      const by = entry.by ? i18n.t('New album by {name}', { name: entry.by }) : i18n.t('New album');
+      return withTv(card({ id: entry.cover }, entry.name, by + ' · ' + when,
+        () => go.album?.(entry.id)), { album: entry.id }, entry.name);
+    }
+    const said = entry.by ? i18n.t('Story told by {name}', { name: entry.by }) : i18n.t('A story was told');
+    return card({ id: entry.cover }, said, when, () => openPhotos([entry.id], 0));
+  }));
+}
+
+function discover() {
+  discovering?.abort();
+  const asking = new AbortController();
+  discovering = asking;
+  homeApi.getDiscover({ signal: asking.signal }).then((data) => {
+    if (asking.signal.aborted || discovering !== asking || panel().hidden || !data) return;
+    discovered(data);
+  }).catch(() => { /* Discovery is extra: Home stands without it. */ });
 }
 
 // The tuple is the same compact record the virtual grid consumes (layout.js).
@@ -95,6 +186,8 @@ export const familyHome = {
   },
   reset() {
     recent = [];
+    discovering?.abort();
+    discovering = null;
     panel().hidden = true;
     $('#scroller').inert = false;
     delete panel().dataset.cover;
@@ -104,6 +197,7 @@ export const familyHome = {
     $('#home-position').textContent = '';
     for (const id of ['home-play', 'home-prev', 'home-next']) $('#' + id).onclick = null;
     panel().querySelectorAll('.home-row').forEach((el) => el.replaceChildren());
+    for (const id of DISCOVERY) $('#' + id).hidden = true;
   },
   sync(filtered) {
     if (state.view !== 'home' || filtered) this.reset();
@@ -125,6 +219,7 @@ export const familyHome = {
     this.memories(memories);
     row('#home-photos', shots.slice(0, 12).map((shot, index) =>
       card(shot, dateLabel(shot.day), '', () => openPhotos(ids, index))));
+    discover();
     $('#home-start').parentElement.hidden = !state.user?.id;
     $('#home-start').checked = this.preferred();
   },
@@ -177,8 +272,10 @@ export const familyHome = {
   },
 };
 
-export function wireFamilyHome(open) {
+export function wireFamilyHome(open, where = {}) {
   openPhotos = open;
+  go = where;
+  $('#home-map').onclick = () => go.place?.(null);
   $('#home-start').onchange = (event) => store.set(startupKey(), event.target.checked);
   document.querySelectorAll('[data-go]').forEach((button) => {
     button.onclick = () => {

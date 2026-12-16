@@ -74,14 +74,17 @@ def _limits(viewer: dict[str, Any]) -> dict[str, Any]:
 
 
 def _narrow(conn: sqlite3.Connection, roots: Sequence[str], ids: Sequence[int],
-            viewer: dict[str, Any]) -> list[dict[str, Any]]:
-    """The rows of *ids* this viewer may see, as the gallery would list them."""
+            viewer: dict[str, Any], within: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """The rows of *ids* this viewer may see, as the gallery would list them,
+    and only those in *within* (an album, a trip, a person or a place) when
+    the frame was opened on one."""
     found: list[dict[str, Any]] = []
     ids = list(dict.fromkeys(int(i) for i in ids))
     for start in range(0, len(ids), 500):
         piece = ids[start:start + 500]
         rows, _ = db.query_assets(conn, roots, ids=piece, kinds=["picture"], limit=len(piece),
-                                  columns=_COLUMNS, with_total=False, **_limits(viewer))
+                                  columns=_COLUMNS, with_total=False, **_limits(viewer),
+                                  **(within or {}))
         found.extend(rows)
     return found
 
@@ -259,34 +262,40 @@ def _take(pool: list[dict[str, Any]], count: int, chosen: list[dict[str, Any]],
 
 def batch(conn: sqlite3.Connection, roots: Sequence[str], viewer: dict[str, Any], *,
           count: int = BATCH, seed: int = 0, shown: Sequence[int] = (),
-          today: date | None = None) -> dict[str, Any]:
+          today: date | None = None, within: dict[str, Any] | None = None) -> dict[str, Any]:
     """The next *count* photographs for the frame, mixed and in the order to
     show them, each with what the frame says about it.
 
     *seed* fixes the shuffle for the evening; *shown* is what the frame has
     shown lately, which this batch avoids where the library is big enough.
+
+    *within* is the TV slideshow of one album, trip, person or place (5.8):
+    the ``album``, ``occasion``, ``person`` or ``place`` filter of
+    :func:`db.query_assets`, applied to every pool as well as the viewer's
+    own limits, so the slideshow never shows more than opening it would.
     """
+    within = {k: v for k, v in (within or {}).items() if v}
     today = today or date.today()
     count = max(1, min(int(count), MAX_BATCH))
     rng = random.Random(f"{seed}:{len(shown)}")
     avoid = {int(i) for i in shown}
 
-    day = _narrow(conn, roots, _on_this_day_ids(conn, roots, today, POOL["day"]), viewer)
-    told = _narrow(conn, roots, _story_ids(conn, POOL["stories"]), viewer)
+    day = _narrow(conn, roots, _on_this_day_ids(conn, roots, today, POOL["day"]), viewer, within)
+    told = _narrow(conn, roots, _story_ids(conn, POOL["stories"]), viewer, within)
     favourites: list[dict[str, Any]] = []
     if viewer.get("viewer_id"):
         favourites, _ = db.query_assets(
             conn, roots, kinds=["picture"], favorites=True, sort="random", limit=POOL["favourites"],
-            columns=_COLUMNS, with_total=False, **_limits(viewer))
+            columns=_COLUMNS, with_total=False, **_limits(viewer), **within)
     shuffled, _ = db.query_assets(
         conn, roots, kinds=["picture"], sort="random", seed=int(seed) or None,
         offset=(len(shown) // count) * POOL["shuffle"] if seed else 0,
-        limit=POOL["shuffle"], columns=_COLUMNS, with_total=False, **_limits(viewer))
+        limit=POOL["shuffle"], columns=_COLUMNS, with_total=False, **_limits(viewer), **within)
     if seed and not shuffled:
         # Round the whole library: start the shuffle again from the top.
         shuffled, _ = db.query_assets(
             conn, roots, kinds=["picture"], sort="random", seed=int(seed), limit=POOL["shuffle"],
-            columns=_COLUMNS, with_total=False, **_limits(viewer))
+            columns=_COLUMNS, with_total=False, **_limits(viewer), **within)
 
     every = {int(i["id"]): i for pool in (day, told, favourites, shuffled) for i in pool}
     faces = _faces(conn, list(every))

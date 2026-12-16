@@ -2678,6 +2678,9 @@ def _stage_edited_copy(conn, cfg, source, payload, name, colour=False):
         # Named so the review queue can say what this is and where it goes,
         # rather than showing an administrator an opaque generated filename.
         "_edited_from": source["filename"],
+        # Approved, it is recorded as an edit of this photograph
+        # (storage/edits.py), for the viewer's Before and after.
+        "_edit_of": int(source["id"]),
     }
     if colour:
         # Approved, it is recorded as this photograph's colour copy
@@ -2790,6 +2793,9 @@ def save_edited_copy(asset_id: int):
                                cfg.thumb_format)
         stat = output.stat()
         db.update_asset(conn, new_id, size=stat.st_size, mtime=stat.st_mtime)
+        from ..storage import edits                                     # noqa: PLC0415
+        edits.record(conn, new_id, asset_id, made_by=current_user().id or None)
+        conn.commit()
         if colour:
             colour_copies.record(conn, new_id, asset_id, made_by=current_user().id or None)
     except Exception:
@@ -3987,6 +3993,8 @@ from . import api_private                                           # noqa: E402
 from . import api_duplicates                                        # noqa: E402,F401
 # Blurred previews for the gallery's tiles, a few hundred at a time.
 from . import api_placeholders                                      # noqa: E402,F401
+# Home's discovery shelves and an edited copy's original (5.8).
+from . import api_discover                                          # noqa: E402,F401
 # Thumbnails in bulk for the Mac app's own store of them.
 from . import api_thumb_store                                       # noqa: E402,F401
 # Sent for screening: family members flag items, an administrator decides.

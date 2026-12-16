@@ -148,7 +148,7 @@ function closeMap() {
   $('#map-modal').hidden = true;
 }
 
-export async function openMap({ focus = null } = {}) {
+export async function openMap({ focus = null, bounds = null } = {}) {
   const modal = $('#map-modal');
   try {
     await loadLeaflet();
@@ -176,7 +176,7 @@ export async function openMap({ focus = null } = {}) {
 
   // Opened from a photograph, the map shows it: a year or a person chosen
   // earlier would have filtered out the very photograph it was opened on.
-  if (focus) {
+  if (focus || bounds) {
     mapView.year = '';
     mapView.person = '';
     if (mapView.trip) setTrip(false);
@@ -190,6 +190,9 @@ export async function openMap({ focus = null } = {}) {
     leafletMap.setView([focus.lat, focus.lon], 15);
     mapView.here.addLayer(L.circleMarker([focus.lat, focus.lon],
       { radius: 34, className: 'map-here', interactive: false }));
+  } else if (bounds) {
+    // Opened on one place from Home: that place, whole.
+    fitTo(bounds);
   } else if (places?.bounds) {
     fitTo(places.bounds);
   } else if (places && !places.total) {

@@ -232,3 +232,30 @@ body[data-role="guest"] #family-dock [data-go="albums"] { display: none; }
   #home-play { max-width: 100%; }
   .home-shortcuts button { font-size: 13px; padding-inline: 12px; }
 }
+/* Discovery (5.8): people as faces, a TV button beside a card, and the
+   optional colour themes. */
+#home-people .home-album, #home-people > .home-row > .home-card { flex-basis: clamp(112px, 11vw, 150px); }
+.home-person span { aspect-ratio: 1; border-radius: 50%; }
+.home-person b, .home-person small { text-align: center; }
+#home-older .home-card { flex-basis: clamp(150px, 15vw, 250px); }
+.home-tv { display: grid; place-items: center; font-size: 0; }
+.home-tv svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.home-tv svg path:last-child { fill: currentColor; stroke: none; }
+#home-people .home-tv { top: 0; right: 0; width: 38px; height: 38px; }
+
+/* Optional colour themes, on top of light, dark or the system's choice:
+   only the accent moves (app.js, cycleAccent). */
+:root[data-accent="peacock"][data-theme] { --accent: #0f7c80; --accent-weak: #dff3f2; }
+:root[data-accent="lotus"][data-theme] { --accent: #b23c6e; --accent-weak: #fbe6ef; }
+:root[data-accent="marigold"][data-theme] { --accent: #b8650a; --accent-weak: #fdeedb; }
+:root[data-accent="kolam"][data-theme] { --accent: #4a4fa8; --accent-weak: #e8e9fb; }
+@media (prefers-color-scheme: dark) {
+  :root[data-accent="peacock"]:not([data-theme="light"]) { --accent: #6fd3cf; --accent-weak: #16393a; }
+  :root[data-accent="lotus"]:not([data-theme="light"]) { --accent: #f29ac0; --accent-weak: #3d2230; }
+  :root[data-accent="marigold"]:not([data-theme="light"]) { --accent: #f6b864; --accent-weak: #3c2c17; }
+  :root[data-accent="kolam"]:not([data-theme="light"]) { --accent: #aab0ff; --accent-weak: #262a4a; }
+}
+:root[data-accent="peacock"][data-theme="dark"] { --accent: #6fd3cf; --accent-weak: #16393a; }
+:root[data-accent="lotus"][data-theme="dark"] { --accent: #f29ac0; --accent-weak: #3d2230; }
+:root[data-accent="marigold"][data-theme="dark"] { --accent: #f6b864; --accent-weak: #3c2c17; }
+:root[data-accent="kolam"][data-theme="dark"] { --accent: #aab0ff; --accent-weak: #262a4a; }

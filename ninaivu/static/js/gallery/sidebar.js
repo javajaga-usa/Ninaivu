@@ -352,6 +352,21 @@ export function showPerson(id) {
   reload({ resetScroll: true });
 }
 
+/** One trip's photographs, from Home's Trips (gallery/home.js). */
+export function showTrip(id) {
+  ctx.stopSearch();
+  state.filters = { ...state.filters, q: '', tag: '', folder: '', camera: '', from: '', to: '',
+                    person: 0, album: 0, near: 0, occasion: Number(id) };
+  state.view = 'all';
+  document.querySelectorAll('[data-view]').forEach(
+    (b) => b.classList.toggle('active', b.dataset.view === 'all'));
+  $('#suggestions').hidden = true;
+  $('#search').value = '';
+  $('#clear-search').hidden = true;
+  syncChips();
+  reload({ resetScroll: true });
+}
+
 function faceImage(person) {
   const img = document.createElement('img');
   img.className = 'face';
