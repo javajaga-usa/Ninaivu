@@ -147,8 +147,12 @@ def judge(conn: sqlite3.Connection, restored: Path, *, root: str, rel: str, size
         digest = _hash(restored, known["algo"])
         if digest is not None:
             same = digest == known["digest"]
+            # The checksum the restored bytes came to is kept with the result,
+            # so a drill's record says what was compared, not only the verdict.
             return {**out, "ok": same, "checked": "fingerprint",
-                    **({} if same else {"why": "it does not match the library's fingerprint"})}
+                    "fingerprint": f"{known['algo']}:{digest}",
+                    **({} if same else {"why": "it does not match the library's fingerprint",
+                                        "expected": f"{known['algo']}:{known['digest']}"})}
     checked = "changed since" if known is not None else "no fingerprint"
     if own_ok is None:
         return {**out, "ok": True, "checked": checked}
@@ -347,9 +351,36 @@ class BackupDrill:
             log.info("the backup drill: %s", result["status"])
         return result
 
+    def isolated(self) -> str | None:
+        """Why the scratch folder is not a place of its own, or None.
+
+        A drill restores into it and then removes it whole. Inside a library
+        folder or a copy's folder that would put restored files where the
+        library or the copy keeps its own, and remove them with it."""
+        scratch = self.scratch.resolve()
+        places = list(getattr(self.cfg, "library_roots", None) or [])
+        folder = getattr(self.mirror, "folder", None) if self.mirror is not None else None
+        if folder:
+            places.append(str(folder))
+        for place in places:
+            try:
+                there = Path(place).resolve()
+            except (OSError, ValueError):
+                continue
+            if scratch == there or there in scratch.parents or scratch in there.parents:
+                return "the drill's scratch folder is inside a library or copy folder"
+        return None
+
     def _run(self, started: float) -> dict[str, Any]:
         copies: list[dict[str, Any]] = []
         steps = [(name, getattr(self, f"_{name}")) for name in ORDER]
+        refused = self.isolated()
+        if refused:
+            log.warning("the backup drill did not run: %s", refused)
+            return {"started_at": started, "ended_at": self._clock(), "status": ATTENTION,
+                    "copies": [_copy_result(name, ATTENTION, reason=refused)
+                               for name, _ in steps],
+                    "sample": self.sample}
         try:
             # Anything here is left over from a drill cut off by a power cut.
             shutil.rmtree(self.scratch, ignore_errors=True)

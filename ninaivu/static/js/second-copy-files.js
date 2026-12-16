@@ -253,10 +253,36 @@ function renderPick() {
   $$('#scf-delete').disabled = !count;
 }
 
-function deleteChosen() {
+/**
+ * What deleting these from the second copy would do to the household's
+ * protection policy (copies/health.py), in one sentence; '' when nothing.
+ * Asked before the password, so the warning is in front of whoever decides.
+ */
+async function policyWarning(paths) {
+  let impact;
+  try {
+    impact = await json('/api/admin/backup-health/before-delete', {
+      method: 'POST', body: { second_copy: paths } });
+  } catch (exc) {
+    return '';                    // a warning that cannot be worked out is not a blocker
+  }
+  if (impact.no_copy) {
+    return i18n.t('Warning: {count} of these photographs are kept nowhere else. Until the next run copies them again, the library would be their only copy.',
+      { count: impact.no_copy });
+  }
+  if (impact.below_policy) {
+    return i18n.t('Warning: {count} of these photographs would be kept at fewer than {policy} other places until the next run copies them again.',
+      { count: impact.below_policy, policy: impact.policy });
+  }
+  return '';
+}
+
+async function deleteChosen() {
   const files = (state.data?.files || []).filter((file) => state.chosen.has(file.path));
   if (!files.length) return;
   const items = files.map((file) => ({ id: file.path, filename: file.name, size: file.size }));
+  const warning = await policyWarning(files.map((file) => file.path));
+  const note = i18n.t('This deletes the file on the second copy\'s disk for good. The library is not touched. A file still in the library is copied again on the next run.');
   askPasswordToDelete(items, async (result) => {
     state.chosen.clear();
     const failed = (result.failed || []).length;
@@ -274,7 +300,7 @@ function deleteChosen() {
   }, {
     send: (ids, password) => json('/api/mirror/delete', {
       method: 'POST', body: { paths: ids, password } }),
-    note: i18n.t('This deletes the file on the second copy\'s disk for good. The library is not touched. A file still in the library is copied again on the next run.'),
+    note: warning ? `${warning} ${note}` : note,
   });
 }
 

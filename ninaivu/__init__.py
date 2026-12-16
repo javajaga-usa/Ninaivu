@@ -298,6 +298,7 @@ class Services(ScanPlanning):
         self.mirror = Mirror(cfg, lambda: db.connect(cfg.db_path),
                              hold=lambda: self.workload.hold("upload"))
         self.mirror.scanner = self.scanner
+        self.mirror.notify = self._tell_somebody
         # Two computers: the Primary sending its originals to the Secondary.
         # See ninaivu/mugil/.
         from .mugil.courier import Courier                      # noqa: PLC0415
@@ -348,6 +349,7 @@ class Services(ScanPlanning):
         from .cloud.offsite import Offsite                      # noqa: PLC0415
         self.offsite = Offsite(cfg, lambda: db.connect(cfg.db_path),
                                hold=lambda: self.workload.hold("upload"))
+        self.offsite.notify = self._tell_somebody
         # One button that restores a few photographs from every copy and
         # holds them to the library's fingerprints. See ninaivu/copies/drill.py.
         from .copies.drill import BackupDrill                   # noqa: PLC0415

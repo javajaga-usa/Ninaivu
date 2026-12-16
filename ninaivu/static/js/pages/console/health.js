@@ -18,6 +18,8 @@ const adminApi = {
   clearProblems: () => admin.postAdminProblemsClear(),
   drill: () => admin.getAdminBackupDrill(),
   drillRun: () => admin.postAdminBackupDrill(),
+  backupHealth: () => admin.getAdminBackupHealth(),
+  backupGaps: (copies) => admin.getAdminBackupHealthGaps({ query: { copies, limit: 50 } }),
 };
 
 /** The console around the page (admin.js). */
@@ -92,6 +94,234 @@ async function loadCopies() {
     : '';
   const cards = $('#copies-destinations');
   cards.replaceChildren(...(data.destinations || []).map(copyCard));
+}
+
+/* --- backup health ------------------------------------------------------ */
+/*
+ * Each place a copy is kept, apart (ninaivu/copies/health.py): what it keeps
+ * and owes, when it was last reached, and the three kinds of evidence told
+ * apart: uploaded, contents checked, a sample restored. Old evidence and a
+ * copy that cannot be reached are said as unknown. Only reads.
+ */
+
+const PLACE_NAMES = {
+  library: i18n.key('Library (the originals)'),
+  ...COPY_NAMES,
+};
+
+const CONFIRMS = {
+  read_back: i18n.key('Each file is read back after copying, and the whole disk is compared on a schedule.'),
+  fingerprint: i18n.key('The Secondary confirms the fingerprint of every original it holds.'),
+  accepted: i18n.key('Google confirms it received each file. It does not compare the contents.'),
+  size: i18n.key('Each encrypted file is asked back and is the right size. The contents are not compared.'),
+};
+
+const UNKNOWN_WHY = {
+  not_checked_there: i18n.key('not compared there'),
+  stale: i18n.key('too long ago to count'),
+  unavailable: i18n.key('cannot be reached now'),
+  not_checked: i18n.key('could not be checked'),
+};
+
+const num = (n) => (Number(n) || 0).toLocaleString(i18n.locale());
+
+function cell(text, sub = '', cls = '') {
+  const td = el('td', `bh-cell ${cls}`.trim(), text);
+  if (sub) td.appendChild(el('small', '', sub));
+  return td;
+}
+
+function unknownSaid(item) {
+  const why = UNKNOWN_WHY[item.why] ? i18n.t(UNKNOWN_WHY[item.why]) : '';
+  return why ? i18n.t('Unknown: {why}', { why }) : i18n.t('Unknown');
+}
+
+function evidenceCells(place) {
+  const ev = place.evidence || {};
+  const up = ev.uploaded || {};
+  const uploaded = up.state === 'none'
+    ? cell(i18n.t('Nothing yet'))
+    : cell(num(up.count), up.unconfirmed
+      ? i18n.t('{count} no longer confirmed', { count: num(up.unconfirmed) }) : '');
+  const ver = ev.verified || {};
+  let checked;
+  if (ver.state === 'known') {
+    checked = cell(num(ver.count), ver.stale
+      ? i18n.t('{count} checked too long ago', { count: num(ver.stale) })
+      : (ver.at ? whenShort(ver.at) : ''));
+  } else if (ver.state === 'none') {
+    checked = cell(i18n.t('Nothing yet'));
+  } else {
+    checked = cell(unknownSaid(ver), '', 'unknown');
+  }
+  const rec = ev.recovered || {};
+  let restored;
+  if (rec.state === 'known') {
+    const bad = rec.status === 'failed';
+    restored = cell(i18n.t('{passed} of {checked}', { passed: num(rec.passed), checked: num(rec.checked) }),
+      bad ? i18n.t('FAILED {when}', { when: whenShort(rec.at) }) : whenShort(rec.at), bad ? 'bad' : '');
+  } else if (rec.state === 'none') {
+    restored = cell(i18n.t('No drill yet'));
+  } else {
+    restored = cell(unknownSaid(rec), rec.at ? whenShort(rec.at) : '', 'unknown');
+  }
+  return [uploaded, checked, restored];
+}
+
+function etaSaid(seconds) {
+  if (seconds === null || seconds === undefined) return '';
+  if (seconds <= 0) return '';
+  const hours = seconds / 3600;
+  if (hours < 1) return i18n.t('about {minutes} minutes of copying', { minutes: Math.max(1, Math.round(seconds / 60)) });
+  if (hours < 48) return i18n.t('about {hours} hours of copying', { hours: Math.round(hours) });
+  return i18n.t('about {days} days of copying', { days: Math.round(hours / 24) });
+}
+
+function transferCell(place) {
+  const move = place.transfer || {};
+  if (!move.owed) return cell(i18n.t('Nothing'));
+  const main = i18n.t('{count} ({size})', { count: num(move.owed), size: bytesShort(move.owed_bytes) || '0 B' });
+  let sub = etaSaid(move.eta_seconds);
+  let cls = '';
+  if (move.stalled) {
+    cls = 'bad';
+    sub = move.stalled_why === 'no_progress'
+      ? i18n.t('Stalled: nothing recorded for over an hour')
+      : i18n.t('Stalled: nothing confirmed since {when}', { when: whenShort(move.stalled_since) });
+  } else if (move.retrying) {
+    sub = move.last_attempt
+      ? i18n.t('Trying again; last tried {when}', { when: whenShort(move.last_attempt) })
+      : i18n.t('Trying again');
+  } else if (move.running) {
+    sub = sub ? `${i18n.t('Copying now')} · ${sub}` : i18n.t('Copying now');
+  }
+  return cell(main, sub, cls);
+}
+
+function contactCell(place) {
+  const contact = place.contact || {};
+  const said = {
+    off: i18n.t('Off'),
+    unavailable: place.problems?.[0] || i18n.t('Cannot be reached'),
+    none: i18n.t('Not yet'),
+    stale: i18n.t('Not for a long time'),
+  };
+  if (contact.state === 'ok') return cell(whenShort(contact.at));
+  return cell(said[contact.state] || '', contact.at ? whenShort(contact.at) : '',
+    contact.state === 'unavailable' ? 'bad' : (contact.state === 'off' ? '' : 'unknown'));
+}
+
+function placeName(name) {
+  return PLACE_NAMES[name] ? i18n.t(PLACE_NAMES[name]) : name;
+}
+
+function placeRow(place) {
+  const tr = el('tr', '');
+  if (place.name === 'library') {
+    const head = el('th', 'bh-cell', placeName('library'));
+    head.scope = 'row';
+    tr.appendChild(head);
+    const subs = [];
+    if (place.duplicate_files) subs.push(i18n.t('{count} more files with the same bytes', { count: num(place.duplicate_files) }));
+    if (place.unavailable) subs.push(i18n.t('{count} on a drive that is not connected', { count: num(place.unavailable) }));
+    tr.appendChild(cell(i18n.t('{count} photographs', { count: num(place.photographs) }), subs.join(' · '),
+      place.unavailable ? 'bad' : ''));
+    const rest = el('td', 'bh-cell', place.unfingerprinted
+      ? i18n.t('{count} not fingerprinted yet: their copies cannot be told', { count: num(place.unfingerprinted) })
+      : '');
+    rest.colSpan = 5;
+    tr.appendChild(rest);
+    return tr;
+  }
+  const head = el('th', 'bh-cell', placeName(place.name));
+  head.scope = 'row';
+  if (place.confirms && CONFIRMS[place.confirms]) head.appendChild(el('small', '', i18n.t(CONFIRMS[place.confirms])));
+  tr.appendChild(head);
+  const cov = place.coverage || {};
+  tr.appendChild(place.on || cov.kept
+    ? cell(`${num(cov.kept)} · ${cov.percent || 0}%`, bytesShort(cov.kept_bytes))
+    : cell(i18n.t('Off')));
+  tr.appendChild(contactCell(place));
+  if (!place.on && !cov.kept) {
+    // Not set up, and nothing kept there: no evidence to tell apart.
+    for (let i = 0; i < 4; i += 1) tr.appendChild(cell('—'));
+    return tr;
+  }
+  for (const td of evidenceCells(place)) tr.appendChild(td);
+  tr.appendChild(place.on ? transferCell(place) : cell('—'));
+  return tr;
+}
+
+let gapShown = null;
+
+async function showGaps(copies) {
+  const list = $('#bh-list');
+  if (!list) return;
+  if (gapShown === copies) {
+    gapShown = null;
+    list.hidden = true;
+    return;
+  }
+  let data;
+  try {
+    data = await adminApi.backupGaps(copies);
+  } catch (exc) {
+    toast(exc.message, true);
+    return;
+  }
+  gapShown = copies;
+  const rows = (data.items || []).map((item) => {
+    const where = (item.places || []).map(placeName).join(', ');
+    return el('li', '', `${item.path} · ${bytesShort(item.size)}${where ? ` · ${where}` : ''}`);
+  });
+  if (data.total > rows.length) {
+    rows.push(el('li', 'subtle', i18n.t('and {count} more', { count: num(data.total - rows.length) })));
+  }
+  list.replaceChildren(...rows);
+  list.hidden = !rows.length;
+}
+
+async function loadBackupHealth() {
+  let data;
+  try {
+    data = await adminApi.backupHealth();
+  } catch (exc) {
+    return;                       // the panel is a convenience, never a blocker
+  }
+  const head = $('#bh-headline');
+  if (!head) return;
+  const gaps = data.gaps || {};
+  head.classList.remove('bad');
+  if (gaps.none) {
+    head.textContent = i18n.t('{count} photographs are kept nowhere but the library.', { count: num(gaps.none) });
+    head.classList.add('bad');
+  } else if (gaps.below_policy) {
+    head.textContent = i18n.t('{count} photographs are kept at fewer than {policy} other places.',
+      { count: num(gaps.below_policy), policy: gaps.policy });
+  } else if (data.fingerprinted) {
+    head.textContent = i18n.t('Every photograph is kept at {policy} or more other places.', { policy: gaps.policy });
+  } else {
+    head.textContent = i18n.t('No photographs yet');
+  }
+  if (data.stalled?.length) {
+    head.textContent += ` ${i18n.t('{count} copies have stopped making progress.', { count: data.stalled.length })}`;
+    head.classList.add('bad');
+  }
+  $('#bh-rows').replaceChildren(...(data.places || []).map(placeRow));
+  const none = $('#bh-none');
+  none.hidden = !gaps.none;
+  none.textContent = i18n.t('Show the {count} with no copy', { count: num(gaps.none) });
+  none.onclick = () => showGaps(0);
+  const one = $('#bh-one');
+  one.hidden = !gaps.one;
+  one.textContent = i18n.t('Show the {count} with one copy', { count: num(gaps.one) });
+  one.onclick = () => showGaps(1);
+  const note = $('#bh-policy');
+  const said = [i18n.t('The household asks for {policy} copies besides the library (Advanced settings → Backup).', { policy: data.policy })];
+  said.push(data.reconciles
+    ? i18n.t('The totals add up: every place keeps or still owes each photograph.')
+    : i18n.t('The totals do not add up yet; the copies record is being brought up to date.'));
+  note.textContent = said.join(' ');
 }
 
 /* --- the backup drill --------------------------------------------------- */
@@ -472,6 +702,7 @@ export function wire(context) {
   shell = context;
   $$('#problem-refresh').onclick = () => loadProblems();
   $$('#drill-run').onclick = () => runDrill();
+  $$('#bh-refresh').onclick = () => loadBackupHealth();
   $$('#problem-clear').onclick = async () => {
     try {
       await adminApi.clearProblems();
@@ -485,6 +716,7 @@ export function wire(context) {
 /** The page has been opened, or the language changed while it is open. */
 export function show() {
   loadCopies();
+  loadBackupHealth();
   loadDrill();
   loadProblems();
   loadBackups();

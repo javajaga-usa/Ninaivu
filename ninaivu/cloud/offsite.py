@@ -308,6 +308,22 @@ class Offsite:
         #: The manifest that was there, kept locally until it is about to be
         #: replaced: only then is it worth sending back as manifest.prev.
         self._prev_sealed: Path | None = None
+        #: Where a run that stopped with an error is reported: ``(event,
+        #: summary, detail)``, Ninaivu's notifications (utils/notify.py).
+        self.notify: Callable[[str, str, str], None] | None = None
+
+    #: The notification event the off-site copy reports trouble as.
+    EVENT = "offsite_failed"
+
+    def _tell(self, summary: str, detail: str) -> None:
+        """Report trouble in counts and words only, never a path, a bucket or
+        a name (utils/notify.py). Never raises."""
+        if self.notify is None:
+            return
+        try:
+            self.notify(self.EVENT, summary, detail)
+        except Exception:                                   # noqa: BLE001
+            log.debug("could not report the off-site copy's trouble", exc_info=True)
 
     # -- settings ----------------------------------------------------------
 
@@ -502,6 +518,7 @@ class Offsite:
             kind=str(getattr(self.cfg, "offsite_kind", "folder") or "folder"),
             files=int(total[0]), bytes=int(total[1]), kept=int(kept[0]), kept_bytes=int(kept[1]),
             last_run=float(self._meta(conn, "last_run", "0") or 0),
+            last_attempt=float(self._meta(conn, "last_attempt", "0") or 0),
             secret_saved=bool(self.secret()),
             from_the_originals=self.from_the_originals,
             form={k: getattr(self.cfg, f"offsite_{k}", "") for k in
@@ -860,11 +877,17 @@ class Offsite:
             # later either: it is not a finished run (see due).
             self._attempted()
             self._manifest_after_trouble(sent)
+            self._tell("The off-site copy could not reach its destination",
+                       f"{sent:,} files were sent before it stopped. It is tried again "
+                       "within the hour. The console's Off-site copy page has the details.")
         except Exception as exc:                            # noqa: BLE001
             log.exception("the off-site copy stopped")
             self._update(error=f"It stopped: {exc}")
             self._attempted()
             self._manifest_after_trouble(sent)
+            self._tell("The off-site copy stopped",
+                       f"It met an error after sending {sent:,} files and is tried again "
+                       "within the hour. The console's Off-site copy page has the details.")
         finally:
             self._update(running=False, current="", waiting="", message=message, job="")
 

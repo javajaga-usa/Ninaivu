@@ -1122,6 +1122,98 @@ def admin_copies():
 
 
 # ---------------------------------------------------------------------------
+# Backup health: each place a copy is kept, and how sure we are (copies/health.py)
+# ---------------------------------------------------------------------------
+
+@cloud_bp.get("/api/admin/backup-health")
+@require_admin
+def backup_health():
+    """The library and every destination apart: what each keeps and owes,
+    when it was last reached, what its own record proves (uploaded, its
+    contents checked, a sample restored), the pace and whether it is
+    stalled; and the photographs with no copy or one, against the
+    household's protection policy. Read only."""
+    from .. import copies                                  # noqa: PLC0415
+
+    conn = db.connect(_cfg().db_path)
+    return jsonify(copies.health_page(current_app.config["MV_SERVICES"], conn))
+
+
+@cloud_bp.get("/api/admin/backup-health/gaps")
+@require_admin
+def backup_health_gaps():
+    """The photographs kept nowhere but the library (``copies=0``) or at one
+    other place only (``copies=1``), largest first."""
+    from ..copies import health                            # noqa: PLC0415
+
+    try:
+        wanted = int(request.args.get("copies", 0))
+        offset = int(request.args.get("offset", 0))
+        limit = int(request.args.get("limit", 100))
+    except ValueError:
+        return jsonify({"error": "copies, offset and limit are numbers", "status": 400}), 400
+    if wanted not in (0, 1):
+        return jsonify({"error": "copies is 0 or 1", "status": 400}), 400
+    offset = max(0, min(offset, 2 ** 31))
+    return jsonify(health.gap_items(db.connect(_cfg().db_path), _library_roots(),
+                                    copies=wanted, limit=limit, offset=offset))
+
+
+def _numbers(value: Any, most: int = 5000) -> list[int] | None:
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > most:
+        return None
+    out = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, int) or not 0 <= item < 2 ** 62:
+            return None
+        out.append(item)
+    return out
+
+
+@cloud_bp.post("/api/admin/backup-health/before-delete")
+@require_admin
+def backup_health_before_delete():
+    """What a delete would do to the protection policy, asked before it is
+    done: ``second_copy`` (paths on the second copy), ``asset_ids`` (files
+    going to the bin) or ``bin_ids`` (files erased from the bin for good).
+    Nothing is deleted or changed by asking."""
+    from ..copies import health                            # noqa: PLC0415
+    from ..storage import mirror_place                     # noqa: PLC0415
+
+    data = json_body()
+    if not isinstance(data, dict):
+        return jsonify({"error": "Send what is to be deleted.", "status": 400}), 400
+    cfg = _cfg()
+    conn = db.connect(cfg.db_path)
+    wanted = health.policy(cfg)
+    paths = data.get("second_copy")
+    if paths is not None:
+        if not isinstance(paths, list) or len(paths) > 1000 \
+                or not all(isinstance(p, str) for p in paths):
+            return jsonify({"error": "Send the paths of the files on the second copy.",
+                            "status": 400}), 400
+        mirror = _mirror()
+        files = []
+        if mirror.folder is not None:
+            for path in paths:
+                row = mirror_place._record_of(mirror, mirror._db(),   # noqa: SLF001
+                                              mirror_place._rel(path))  # noqa: SLF001
+                if row is not None:
+                    files.append((row["root"], row["rel_path"]))
+        return jsonify(health.before_delete(conn, _library_roots(), wanted=wanted,
+                                            destination="mirror", files=files))
+    assets = _numbers(data.get("asset_ids"))
+    binned = _numbers(data.get("bin_ids"))
+    if assets is None or binned is None:
+        return jsonify({"error": "asset_ids and bin_ids are lists of numbers.",
+                        "status": 400}), 400
+    return jsonify(health.before_delete(conn, _library_roots(), wanted=wanted,
+                                        asset_ids=assets, bin_ids=binned))
+
+
+# ---------------------------------------------------------------------------
 # The backup drill: a few photographs back from every copy (ninaivu/copies/drill.py)
 # ---------------------------------------------------------------------------
 

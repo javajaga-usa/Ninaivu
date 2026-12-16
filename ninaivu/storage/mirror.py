@@ -325,6 +325,10 @@ class Mirror:
         #: The library scanner, when there is one: a restore indexes what it
         #: put back.
         self.scanner = None
+        #: Where a copy or check that stopped with an error, or a check that
+        #: found damaged or missing files, is reported: ``(event, summary,
+        #: detail)``, Ninaivu's notifications (utils/notify.py). None: nowhere.
+        self.notify: Callable[[str, str, str], None] | None = None
         #: Folder listings on the copy, for _taken_by_another: one per folder
         #: per run rather than one per path part per file. None outside a run.
         self._listings: dict[Path, set[str]] | None = None
@@ -926,6 +930,19 @@ class Mirror:
         with self._lock:
             self._state.update(fields)
 
+    #: The notification event the second copy reports trouble as.
+    EVENT = "second_copy"
+
+    def _tell(self, summary: str, detail: str) -> None:
+        """Report trouble, in counts and words only: never a path or a
+        name, the notifications' promise (utils/notify.py). Never raises."""
+        if self.notify is None:
+            return
+        try:
+            self.notify(self.EVENT, summary, detail)
+        except Exception:                                   # noqa: BLE001
+            log.debug("could not report the second copy's trouble", exc_info=True)
+
     def _pause_for_the_household(self) -> None:
         while self._hold is not None:
             reason = self._hold()
@@ -1048,9 +1065,17 @@ class Mirror:
             self._update(error=("The disk the second copy is on is full."
                                 if full else f"The second copy stopped: {exc}"))
             log.warning("the second copy stopped: %s", exc)
+            self._tell("The second copy stopped",
+                       ("The disk the second copy is on is full." if full else
+                        "The disk could not be written to or was not there.")
+                       + f" {copied:,} files were copied before it stopped; the rest are "
+                       "tried again later. The console's Second copy page has the details.")
         except Exception as exc:                            # noqa: BLE001
             log.exception("the second copy stopped")
             self._update(error=f"The second copy stopped: {exc}")
+            self._tell("The second copy stopped",
+                       f"It met an unexpected error after {copied:,} files. "
+                       "The console's Second copy page has the details.")
         finally:
             self._listings = None
             self._family = None
@@ -1189,6 +1214,11 @@ class Mirror:
             message = f"Checked {checked:,} files on the second copy."
             message += (f" {bad:,} no longer matched and {missing:,} were missing; they are copied "
                         f"again on the next run." if bad or missing else " Every one read back intact.")
+            if bad or missing:
+                self._tell("The check of the second copy found trouble",
+                           f"Checked {checked:,} files: {bad:,} no longer matched the "
+                           f"photograph and {missing:,} were missing. They are copied again "
+                           "on the next run; the bad ones are set aside, never removed.")
         except _Slice:
             if conn is not None:
                 self._set_meta(conn, "verify_slice_at", self._clock())
@@ -1206,9 +1236,14 @@ class Mirror:
         except OSError as exc:
             log.warning("the check of the second copy stopped: %s", exc)
             self._update(error=f"The check stopped: {exc}")
+            self._tell("The check of the second copy stopped",
+                       f"The disk could not be read after {checked:,} files. It carries on "
+                       "from there next time.")
         except Exception as exc:                            # noqa: BLE001
             log.exception("the check of the second copy stopped")
             self._update(error=f"The check stopped: {exc}")
+            self._tell("The check of the second copy stopped",
+                       f"It met an unexpected error after {checked:,} files.")
         finally:
             if conn is not None and where is not None and not finished:
                 try:
