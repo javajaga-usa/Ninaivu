@@ -68,7 +68,10 @@ try {
     // A trip card opens the gallery on that trip.
     await page.click('#home-trips .home-card');
     await page.waitForSelector('#family-home', { state: 'hidden' });
-    ok('the trip is the gallery filter', await page.evaluate(() => document.querySelector('#filter-bar')?.hidden === false));
+    // The filter bar is drawn once the trip's photographs come back.
+    const filtered = await page.waitForSelector('#filter-bar:not([hidden])', { timeout: 15000 })
+      .then(() => true, () => false);
+    ok('the trip is the gallery filter', filtered);
     await page.unroute('**/api/discover');
 
     // The colour themes go round and stay on this device.
