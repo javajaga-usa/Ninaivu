@@ -352,6 +352,8 @@ function dropStaleWorkers() {
 /* Signing out wipes what was cached, so the next person to pick up the tablet
    starts clean rather than seeing a stranger's thumbnails. */
 function forgetCachedShell() {
+  searchController?.abort();
+  sidebarViewer += 1;
   familyHome.reset();
   try {
     navigator.serviceWorker?.controller?.postMessage('ninaivu:forget');
@@ -395,6 +397,7 @@ function watchSearchHint() {
     // What the page built itself, as opposed to what apply() redraws.
     renderOccasions();
     renderAlbums();
+    if (!$('#family-home').hidden) familyHome.show(grid.segments, activeMemories, false);
     grid?.relabel?.();
     if (grid?.layout) buildScrubber();
     renderLibraryName();
@@ -1136,7 +1139,7 @@ function currentFilters() {
   if (state.view === 'audio') filters.kinds = ['audio'];
   if (state.view === 'duplicates') filters.duplicates = true;
   if (state.view === 'documents') filters.screens = true;
-  if (state.view === 'moments' || state.view === 'home') {
+  if (state.view === 'moments' || (state.view === 'home' && !anyFilter())) {
     // Memories, the family app's first view: photographs and videos, and
     // no screenshot or document among them (user, 25 November 2026).
     filters.kinds = ['picture', 'video'];
@@ -1264,6 +1267,7 @@ async function reload({ resetScroll = false } = {}) {
  *  *at* is where the grid's last frame drew, when there is one: asking the
  *  scroller again just after it drew made the browser lay it all out twice. */
 async function loadMoreIfNear(at = null) {
+  if (!$('#family-home').hidden) return;
   const page = paging;
   if (page.next == null || page.loading || !page.signal || page.signal.aborted) return;
   const view = (at ? at.view : grid.scroller.clientHeight) || 1;
@@ -2797,6 +2801,7 @@ async function loadThenNow() {
 
 async function loadMemories() {
   activeMemories = [];
+  familyHome.memories([]);
   if (!state.status?.has_library) return;
   loadThenNow();
   try {

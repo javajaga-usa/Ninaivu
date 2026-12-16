@@ -127,6 +127,7 @@
 #home-photos .home-card { flex-basis: clamp(140px, 14vw, 234px); }
 .home-pref { display: flex; gap: 9px; align-items: center; min-height: 48px; }
 .home-pref input { accent-color: var(--accent); }
+body[data-role="guest"] #family-dock [data-go="albums"] { display: none; }
 #family-dock { display: none; }
 @media (max-width: 900px) {
   #family-dock {

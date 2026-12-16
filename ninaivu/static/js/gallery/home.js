@@ -49,8 +49,8 @@ function row(selector, cards) {
 export function highlights(segments) {
   const shots = [];
   for (const segment of segments) {
-    for (const [id, aspect, kind, , , v, swatch] of segment.items) {
-      if (kind !== 0) continue;
+    for (const [id, aspect, kind, flags, , v, swatch] of segment.items) {
+      if (kind !== 0 || !(flags & 2)) continue;
       shots.push({ id, aspect, v, swatch, day: segment.key });
       if (shots.length === 48) return shots;
     }
@@ -76,7 +76,7 @@ function feature(shots, ids) {
     panel().dataset.cover = shot.id;
     const tone = /^[0-9a-f]{3}$/i.test(shot.swatch) ? '#' + shot.swatch : 'var(--accent)';
     panel().style.setProperty('--tone', tone);
-    $('#home-art').replaceChildren(picture(shot, 1280));
+    $('#home-art').replaceChildren(picture(shot, 640));
     $('#home-title').textContent = dateLabel(shot.day);
     $('#home-position').textContent = (index + 1) + ' / ' + covers.length;
     $('#home-play').onclick = () => openPhotos(ids, ids.indexOf(shot.id));
@@ -125,6 +125,7 @@ export const familyHome = {
   },
   albums(albums) {
     if (panel().hidden) return;
+    if (state.user?.role === 'guest') { row('#home-albums', []); return; }
     row('#home-albums', albums.slice(0, 12).map((album) =>
       card({ id: album.cover_id }, album.name, i18n.items(album.n), () => {
         $('#album-list [data-album="' + Number(album.id) + '"]')?.click();
@@ -169,7 +170,8 @@ function wireCinema() {
       }
     }, 3200);
   };
-  for (const event of ['pointermove', 'pointerdown', 'keydown', 'focusin']) {
+  document.addEventListener('keydown', () => { if (!root.hidden) wake(); });
+  for (const event of ['pointermove', 'pointerdown', 'focusin']) {
     root.addEventListener(event, wake, { passive: true });
   }
   new MutationObserver(() => {
