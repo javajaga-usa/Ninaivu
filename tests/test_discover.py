@@ -134,7 +134,8 @@ def test_a_slideshow_of_one_thing_shows_only_that(as_family, frame_on):
     status, ids = _batch(as_family, "album=1")
     assert status == 200 and set(ids) == {shown[0]}
     status, ids = _batch(as_family, "person=1")
-    assert status == 200 and set(ids) == {shown[0], shown[1]}
+    # One frame of a burst is shown, so the two may be one.
+    assert status == 200 and ids and set(ids) <= {shown[0], shown[1]}
     status, ids = _batch(as_family, "occasion=1")
     assert status == 200 and set(ids) <= set(shown) and ids
     status, ids = _batch(as_family, "place=Ooty")
