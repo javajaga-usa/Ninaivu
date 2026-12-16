@@ -37,7 +37,8 @@ from ...storage import db
 from ..family_tree import storage as family_tree
 from ...words import Said, refusal
 from ...api._body import json_object
-from ...api.api import _cfg, _conn, _safe_under, _thumb_version, bp
+from ...api.api import (_cfg, _conn, _in_background, _safe_under, _thumb_version, _still_visible,
+                        bp)
 from ..books import media as book_maker
 from ..films import media as maker, storage as film_store
 from . import media as pairing, storage as born_store
@@ -182,11 +183,49 @@ def _pairs() -> dict[str, Any]:
            tuple(sorted(born_store.born(conn).items())),
            tuple((int(r["person_a"]), int(r["person_b"]), r["kind"])
                  for r in family_tree.relations(conn)))
-    # One at a time: two people opening it at once would read the library twice.
-    with _working:
-        return db.cached_aggregate(
-            conn, key, lambda: _find(guest),
-            also=(db.FACES_GENERATION_KEY, db.EMBEDDINGS_GENERATION_KEY), max_age=3600)
+
+    def work() -> dict[str, Any]:
+        # One at a time: two people opening it at once would read the library twice.
+        with _working:
+            return _find(guest)
+
+    # Reading every photograph again is seconds on a large library, and any
+    # change moved the counters: somebody opening it after a photograph was
+    # hidden waited for all of it. The pairs from before are answered
+    # instead, without what may no longer be shown, and worked out afresh
+    # in the background for the next visit.
+    return db.cached_aggregate(
+        conn, key, work, also=(db.FACES_GENERATION_KEY, db.EMBEDDINGS_GENERATION_KEY),
+        max_age=3600, stale=_still_shown, background=_in_background)
+
+
+def _still_shown(found: dict[str, Any]) -> dict[str, Any]:
+    """The pairs worked out before a change, less any with a photograph this
+    viewer may no longer open or a person they may no longer see."""
+    every = [*found.get("places", ()),
+             *(p for person in found.get("people", ()) for p in person["pairs"]),
+             *(p for family in found.get("same_age", ()) for p in family["pairs"])]
+    shown = _still_visible([p[side]["id"] for p in every for side in ("then", "now")],
+                         kinds=["picture"])
+
+    def kept(pairs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [p for p in pairs if p["then"]["id"] in shown and p["now"]["id"] in shown]
+
+    found["places"] = kept(found.get("places", []))
+    if found.get("people") or found.get("same_age") or found.get("ask_born"):
+        people = {int(p["id"]): p for p in db.list_people(_conn(), gate=visibility.current())
+                  if p.get("name")}
+        found["people"] = [
+            {**entry, "person": {**entry["person"], "name": people[pid]["name"]},
+             "pairs": kept(entry["pairs"])}
+            for entry in found["people"]
+            if (pid := int(entry["person"]["id"])) in people and kept(entry["pairs"])]
+        found["same_age"] = [
+            {**family, "pairs": kept(family["pairs"])} for family in found["same_age"]
+            if int(family["parent"]["id"]) in people and int(family["child"]["id"]) in people
+            and kept(family["pairs"])]
+        found["ask_born"] = [p for p in found.get("ask_born", []) if int(p["id"]) in people]
+    return found
 
 
 @bp.get("/api/then-and-now")

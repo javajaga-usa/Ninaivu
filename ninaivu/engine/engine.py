@@ -140,7 +140,8 @@ class JobEngine:
             on_progress: Callable[[int, int, RunReport], None] | None = None,
             pool: WorkerPool | None = None, fill: bool = True,
             holding: Callable[[], bool] | None = None,
-            grow: Callable[[int], int] | None = None) -> RunReport:
+            grow: Callable[[int], int] | None = None,
+            room: Callable[[int], int] | None = None) -> RunReport:
         """Work through the owed *kinds* in ``ctx.root`` until none is left
         or *should_stop* says so. *take_turn* is asked between answers and
         may block while the household comes first; False ends the run.
@@ -156,7 +157,13 @@ class JobEngine:
         *grow*, when given, is asked every :data:`GROW_SECONDS` with the
         pool's size and answers how many workers the run may have now. When
         that is more, no new task is handed out until the ones in hand are
-        answered, and the next pool is started at the larger size."""
+        answered, and the next pool is started at the larger size.
+
+        *room*, when given, is asked as work is handed out with the pool's
+        size and answers how many of its workers may be busy now
+        (server/pressure.py): fewer while the household is about or the
+        memory is short. The others are left idle, not ended, so the work
+        speeds up again the moment the answer grows."""
         report = RunReport(done={k: 0 for k in kinds}, found={k: 0 for k in kinds},
                            failed={k: 0 for k in kinds})
         if not kinds:
@@ -172,7 +179,7 @@ class JobEngine:
         try:
             return self._run(conn, ctx, kinds, report, owner, should_stop=should_stop,
                              take_turn=take_turn, on_progress=on_progress, pool=pool, fill=fill,
-                             holding=holding, grow=grow)
+                             holding=holding, grow=grow, room=room)
         finally:
             with self._live_lock:
                 self._live.discard(owner)
@@ -182,7 +189,8 @@ class JobEngine:
              on_progress: Callable[[int, int, RunReport], None] | None,
              pool: WorkerPool | None, fill: bool,
              holding: Callable[[], bool] | None = None,
-             grow: Callable[[int], int] | None = None) -> RunReport:
+             grow: Callable[[int], int] | None = None,
+             room: Callable[[int], int] | None = None) -> RunReport:
         root = ctx.root
         if fill:
             self.fill(conn, root, kinds)
@@ -271,6 +279,18 @@ class JobEngine:
             log.info("job engine: making way; %d tasks in hand go back on the list "
                      "and the worker processes are ended until it carries on", len(back))
 
+        def _allowed(full: int) -> int:
+            """Tasks that may be in hand now: the whole window, or one each
+            for the workers *room* says may be busy (with two each, twice as
+            many workers would be)."""
+            if room is None:
+                return full
+            try:
+                busy = int(room(pool.size))
+            except Exception:  # noqa: BLE001 - the pressure reading failed: as before
+                return full
+            return full if busy >= pool.size else max(1, busy)
+
         def send(sent: _Sent) -> None:
             future = pool.submit(sent.fn, *sent.args)
             sent.generation = pool.restarts
@@ -301,9 +321,10 @@ class JobEngine:
                         sent = suspects.popleft()
                         sent.alone = True
                         send(sent)
-                elif len(inflight) < window and not exhausted and not growing:
+                elif len(inflight) < (allowed := _allowed(window)) and not exhausted \
+                        and not growing:
                     claimed, capped = self._claim(ctx, kinds, inflight.values(),
-                                                  window - len(inflight), owner)
+                                                  allowed - len(inflight), owner)
                     if not claimed and not capped:
                         exhausted = True
                     held.update(t.id for t in claimed)

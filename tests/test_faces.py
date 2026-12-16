@@ -719,7 +719,8 @@ def test_one_review_queue_reads_one_persons_faces(scanned, rng):
     add_people(4, 40)
     again, many = queue()
     assert [s["face_id"] for s in again] == [s["face_id"] for s in found]
-    assert many == few, f"{few} queries with 3 people, {many} with 39"
+    # Fewer the second time: every unnamed face is read once and kept (5.7).
+    assert many <= few, f"{few} queries with 3 people, {many} with 39"
 
 
 def test_the_face_counts_follow_a_confirmation(scanned):

@@ -1199,8 +1199,9 @@ def _stacks_apply(conn, filters: dict[str, Any]) -> bool:  # noqa: ANN001
     """Whether this listing shows each photo stack as its top photograph.
 
     Only while ``photo_stacks`` is on, and only for the timeline and the
-    narrowings in :data:`_STACKED_UNDER`. The marks are brought up to date
-    first when the library has changed since they were made.
+    narrowings in :data:`_STACKED_UNDER`. When the library has changed since
+    the marks were made they are made again in the background, and this
+    listing uses them as they are (stacks/storage.refresh).
     """
     if not getattr(_cfg(), "photo_stacks", False):
         return False
@@ -1209,7 +1210,7 @@ def _stacks_apply(conn, filters: dict[str, Any]) -> bool:  # noqa: ANN001
     # A read-only copy (the Pi's) shows the marks the home computer made.
     if not getattr(_cfg(), "replica_from", ""):
         from ..features.stacks import storage as stacks                            # noqa: PLC0415
-        stacks.refresh(conn)
+        stacks.refresh(conn, background=True)
     return True
 
 
@@ -1439,6 +1440,41 @@ def _recipe() -> str:
                                     cfg.thumb_quality)
         current_app.config["NINAIVU_THUMB_RECIPE"] = cached
     return cached
+
+
+def _in_background(work) -> None:
+    """Run *work* at the next quiet moment (server/quiet.py) as this request's viewer.
+
+    For a remembered answer worked out again after the library changed
+    (``db.cached_aggregate``'s *background*): the page is answered with the
+    one from before, checked, and *work* reads the library with the same
+    limits the request had — the signed-in person, their date limit, their
+    folders — from a copy of the request and what was set up for it.
+    """
+    from flask import copy_current_request_context, g      # noqa: PLC0415
+
+    carried = dict(g.__dict__)
+
+    def body() -> None:
+        for name, value in carried.items():
+            setattr(g, name, value)
+        work()
+
+    from ..server import quiet                                   # noqa: PLC0415
+    quiet.later(copy_current_request_context(body))
+
+
+def _still_visible(ids, kinds: list[str] | None = None) -> set[int]:
+    """Which of *ids* this viewer may open now, through the gallery's own query."""
+    wanted = sorted({int(i) for i in ids})
+    seen: set[int] = set()
+    conn = _conn()
+    for start in range(0, len(wanted), 900):
+        part = wanted[start:start + 900]
+        rows, _ = db.query_assets(conn, gate=visibility.current(), kinds=kinds, ids=part,
+                                  limit=len(part), offset=0, columns=("id",), with_total=False)
+        seen.update(int(r["id"]) for r in rows)
+    return seen
 
 
 def _thumb_version(row: dict[str, Any]) -> str:

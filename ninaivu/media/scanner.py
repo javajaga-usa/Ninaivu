@@ -2609,6 +2609,15 @@ class Scanner:
         workload = self.workload
         return workload is not None and bool(workload.hold(job))
 
+    def _room(self, job: str | None) -> Callable[[int], int] | None:
+        """How many of the job engine's workers the analysis may keep busy
+        now (server/pressure.py), or None to keep them all busy: indexing,
+        which makes the photographs appear, is never slowed here."""
+        workload = self.workload
+        if job != "analysis" or workload is None or not hasattr(workload, "room"):
+            return None
+        return lambda size: workload.room(job, size)
+
     def _take_turn(self, job: str) -> bool:
         """Wait while the household comes first. False if the scan was stopped.
 
@@ -4169,7 +4178,8 @@ class Scanner:
                 conn, ctx, kinds, should_stop=lambda: self._stop.is_set() or off(),
                 take_turn=(lambda: self._take_turn(turn)) if turn else (lambda: True),
                 holding=(lambda: self._held_now(turn)) if turn else None,
-                grow=grow, on_progress=on_progress, pool=pool, fill=False)
+                grow=grow, room=self._room(turn), on_progress=on_progress, pool=pool,
+                fill=False)
         except Exception:  # noqa: BLE001
             log.exception("the job engine failed on %s", root)
             self.progress.bump(errors=1)

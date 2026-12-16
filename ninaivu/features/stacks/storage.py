@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import sqlite3
 import threading
 import time
@@ -197,12 +198,26 @@ def _write_marks(conn: sqlite3.Connection) -> tuple[list[tuple], int]:
     return changed, sum(1 for _, _, count in wanted.values() if count)
 
 
-def refresh(conn: sqlite3.Connection, *, force: bool = False) -> bool:
-    """Build the marks again if the library changed since. True if it ran."""
+def refresh(conn: sqlite3.Connection, *, force: bool = False,
+            background: bool = False) -> bool:
+    """Build the marks again if the library changed since. True if it ran.
+
+    *background*: a gallery asking. Once the marks have been built at all,
+    a rebuild is started on a thread of its own and the page is answered
+    with the marks as they are (the triggers have already loosened any stack
+    a change touched, so nothing is left out of sight under a photograph the
+    viewer can no longer see). Built on the request, every first visit after
+    a scan batch or a photograph hidden read every grouped photograph and
+    rewrote the changed marks on a GET: on a large library, hundreds of
+    milliseconds and a commit in front of the gallery. False then: nothing
+    ran here."""
     from ...storage import db                                   # noqa: PLC0415
     generation = db.library_generation(conn)
-    if not force and generation is not None and \
-            db.get_meta(conn, BUILT_KEY) == str(generation):
+    built = db.get_meta(conn, BUILT_KEY)
+    if not force and generation is not None and built == str(generation):
+        return False
+    if background and built and not force:
+        _rebuild_soon(conn)
         return False
     where = _database_name(conn)
     with _lock:
@@ -217,6 +232,31 @@ def refresh(conn: sqlite3.Connection, *, force: bool = False) -> bool:
         log.warning("photo stacks could not be built: %s", exc)
         return False
     return done["changed"] >= 0
+
+
+_rebuilding: set[str] = set()
+
+
+def _rebuild_soon(conn: sqlite3.Connection) -> None:
+    """:func:`refresh` at the next quiet moment (server/quiet.py), once at a time for each index."""
+    from ...storage import db                                   # noqa: PLC0415
+    where = _database_name(conn)
+    with _lock:
+        if where in _rebuilding or not os.path.isabs(where):
+            return
+        _rebuilding.add(where)
+
+    def work() -> None:
+        try:
+            refresh(db.connect(where))
+        except Exception:                                       # noqa: BLE001
+            log.warning("photo stacks could not be built", exc_info=True)
+        finally:
+            with _lock:
+                _rebuilding.discard(where)
+
+    from ...server import quiet                                 # noqa: PLC0415
+    quiet.later(work)
 
 
 def _database_name(conn: sqlite3.Connection) -> str:
