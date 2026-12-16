@@ -1,4 +1,10 @@
 {
+  "In the spotlight": "சிறப்புத் தருணம்",
+  "Recently added": "சமீபத்தில் சேர்த்தவை",
+  "Continue browsing": "தொடர்ந்து பார்க்க",
+  "Pin album": "ஆல்பத்தைப் பொருத்து",
+  "View all": "அனைத்தையும் காண்க",
+  "Open Home when I sign in on this device": "இந்தச் சாதனத்தில் நான் உள்நுழையும்போது முகப்பைத் திற",
   "15 seconds": "15 வினாடிகள்",
   "2 seconds": "2 வினாடிகள்",
   "30 days": "30 நாட்கள்",
@@ -6019,5 +6025,11 @@
   "{count} could be either way up, with nobody in them, so they were left alone.": "{count} படங்கள் எந்தப் பக்கமும் மேலாக இருக்கலாம், அவற்றில் யாரும் இல்லை, எனவே அப்படியே விடப்பட்டன.",
   "Straighten every one waiting": "காத்திருக்கும் அனைத்தையும் நேராக்கு",
   "Straighten these {count}": "இந்த {count} படங்களை நேராக்கு",
-  "Straighten all {count} photographs waiting? The last batch can always be undone.": "காத்திருக்கும் {count} புகைப்படங்களையும் நேராக்கவா? கடைசித் தொகுப்பை எப்போதும் திரும்பப்பெறலாம்."
+  "Straighten all {count} photographs waiting? The last batch can always be undone.": "காத்திருக்கும் {count} புகைப்படங்களையும் நேராக்கவா? கடைசித் தொகுப்பை எப்போதும் திரும்பப்பெறலாம்.",
+  "Choose photographs to straighten.": "நேராக்க வேண்டிய படங்களைத் தேர்ந்தெடுக்கவும்.",
+  "Choose whether to apply every proposal.": "எல்லாப் பரிந்துரைகளையும் பயன்படுத்த வேண்டுமா எனத் தேர்ந்தெடுக்கவும்.",
+  "Invalid skipped photographs.": "தவிர்க்கத் தேர்ந்தெடுத்த படங்கள் செல்லுபடியாகவில்லை.",
+  "The list changed. Refresh and review it again.": "பட்டியல் மாறிவிட்டது. புதுப்பித்து மீண்டும் சரிபார்க்கவும்.",
+  "The second copy disconnected during restore.": "மீட்டெடுக்கும்போது இரண்டாவது நகலுடனான இணைப்பு துண்டிக்கப்பட்டது.",
+  "The second copy has changed. Reconnect the original disk or explicitly select the new destination.": "இரண்டாவது நகல் மாறிவிட்டது. பழைய வட்டை மீண்டும் இணைக்கவும் அல்லது புதிய இடத்தைத் தேர்ந்தெடுக்கவும்."
 }

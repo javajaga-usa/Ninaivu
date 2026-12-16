@@ -37,6 +37,11 @@ Viewer menu (⌘,) points it somewhere else, and signs you out.
 
 ## The photo store
 
+The size limit applies to thumbnail bytes across all profiles and servers on this Mac.
+Background downloads pause at the limit. Browsing can replace older cached
+thumbnails. A smaller limit removes the oldest files first. An incomplete
+server listing leaves existing thumbnails in place.
+
 Once you have signed in, the Viewer asks Ninaivu for the list of everything
 your sign-in may see and fetches the thumbnails in packs of a hundred,
 newest first: the small ones for the whole library first, then the sharper

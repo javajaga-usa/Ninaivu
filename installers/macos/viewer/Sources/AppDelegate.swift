@@ -189,7 +189,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
         if alert.runModal() == .alertFirstButtonReturn, let gb = Int(field.stringValue.trimmingCharacters(in: .whitespaces)), gb > 0 {
-            Settings.storeLimitGB = gb
+            Settings.storeLimitGB = min(gb, Int.max >> 30)
+            ThumbStore.enforceLimit()
         }
     }
 
@@ -201,7 +202,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn, let server = Settings.serverURL else { return }
         proxy?.store?.stop()
-        ThumbStore.emptyAll()
+        do { try ThumbStore.emptyAll() }
+        catch {
+            proxy?.retarget(server)
+            storeStatus.title = "Could not empty the photo store: " + error.localizedDescription
+            return
+        }
         proxy?.retarget(server)
         storeStatus.title = "Photo store: emptied, fills again as you browse"
     }

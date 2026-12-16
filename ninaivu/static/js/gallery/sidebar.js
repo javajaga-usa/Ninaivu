@@ -452,6 +452,7 @@ let albumTargetIds = [];
 export function renderAlbums() {
   const box = $('#album-list');
   const albums = state.albums || [];
+  ctx.albumsChanged(albums);
   const block = $('#albums-block');
   if (block) block.hidden = false;
   if (!box) return;

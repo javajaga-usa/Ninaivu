@@ -88,3 +88,9 @@ def json_object() -> dict[str, Any]:
     if not isinstance(data, dict):
         abort(400, description="Send the settings as a JSON object.")
     return data
+
+
+def validate_folder_text(value: str) -> None:
+    """Reject NUL before platform-dependent Path checks can hide it."""
+    if "\x00" in value:
+        abort(400, description="That folder or file name has a character no folder can have.")

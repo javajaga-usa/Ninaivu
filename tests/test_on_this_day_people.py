@@ -108,7 +108,7 @@ def test_the_sidebar_groups_its_views_and_offers_documents_to_administrators():
     nav = page[page.index('aria-label="Views"'):page.index("</nav>", page.index('aria-label="Views"'))]
     order = re.findall(r'data-view="([a-z]+)"|data-i18n="(Library|Kept close|Tidy up)"', nav)
     flat = [view or heading for view, heading in order]
-    assert flat == ["moments", "Library", "all", "pictures", "videos", "live", "audio",
+    assert flat == ["home", "moments", "Library", "all", "pictures", "videos", "live", "audio",
                     "Kept close", "memories", "favorites", "private",
                     "Tidy up", "documents", "duplicates", "hidden", "public"]
     assert re.search(r'class="side-item admin-only" data-view="documents"', nav)
@@ -136,13 +136,22 @@ def test_the_consoles_round_buttons_share_one_row_under_family_app():
     assert ".admin-bar-actions .icon-btn:last-child { margin-left: auto; }" not in css
 
 
+def app_js():
+    return (ROOT / "ninaivu" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+
+
 def test_memories_is_the_first_view_and_opens_by_default(tmp_path):
     """The user, later the same day: Memories as the default top option,
     holding only photos and videos, without documents and screenshots."""
     page = (ROOT / "ninaivu" / "templates" / "index.html").read_text(encoding="utf-8")
     nav = page[page.index('aria-label="Views"'):]
+    # Home (5.5) sits above it, but only a profile that chooses Home opens
+    # there; everyone else still starts on Memories.
     first = re.search(r'<button class="([^"]*)" data-view="([a-z]+)"', nav)
-    assert first.group(2) == "moments" and "active" in first.group(1)
+    assert first.group(2) == "home" and "active" not in first.group(1)
+    active = re.search(r'<button class="([^"]*\bactive\b[^"]*)" data-view="([a-z]+)"', nav)
+    assert active.group(2) == "moments"
+    assert "state.view = familyHome.preferred() ? 'home' : 'moments';" in app_js()
     store = (ROOT / "ninaivu" / "static" / "js" / "store.js").read_text(encoding="utf-8")
     assert "view: 'moments'," in store
     app = (ROOT / "ninaivu" / "static" / "js" / "app.js").read_text(encoding="utf-8")

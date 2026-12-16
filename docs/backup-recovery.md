@@ -168,6 +168,20 @@ the **Backup drill** line of the week's health digest on the Overview, and a
 scheduled drill that fails is sent to the notification address (event
 `backup_drill`) with the copies' names and counts only, never a path.
 
+## Checking an ordinary second copy
+
+**Check the copy** reads from the beginning, including files already checked
+by a partial daily run. Allow hours for a large network share. Scheduled
+checks resume interrupted work when the original destination reconnects
+and automatic verification is enabled. An empty check does not count as
+a new successful verification.
+
+If the disk identity has changed, reconnect the expected disk. Select
+a new destination only when you intend to replace the copy. After a
+disconnected restore, reconnect the original share and run Restore again.
+Existing files are left alone. Verify the restored files before relying
+on the copy.
+
 ## Restore procedure
 
 1. Stop Ninaivu and disable automatic restarts for the duration of the restore.

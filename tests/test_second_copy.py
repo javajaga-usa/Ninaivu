@@ -163,7 +163,9 @@ def test_it_is_owed_when_the_disk_is_there_and_time_has_passed(house):
     mirror._clock = lambda: __import__("time").time() + 25 * 3600   # noqa: SLF001
     assert mirror.due() is True
     house["cfg"].mirror_dir = str(house["disk"] / "unplugged")
-    assert mirror.due() is False and "not there" in mirror.status()["problem"]
+    assert mirror.due() is False
+    assert mirror.status()["problem_code"] == "destination_unavailable"
+    assert "not there" in mirror.status()["problem"]
     house["cfg"].mirror_dir, house["cfg"].mirror_enabled = str(house["disk"]), False
     assert mirror.due() is False
 
@@ -308,3 +310,28 @@ def test_stopping_one_run_leaves_the_schedule_running(house):
     mirror.stop(join=True)
     assert mirror.supervisor.stop_job(mirror.KEEPER, timeout=5)
     assert mirror.supervisor.state(mirror.KEEPER) == sup.STOPPED
+
+
+def test_restore_reports_share_loss_and_can_retry(house, monkeypatch):
+    _run(house)
+    mirror = house["mirror"]
+    lost = house["library"] / "shared/holiday/beach1.jpg"
+    original = lost.read_bytes()
+    lost.unlink()
+    marker = house["disk"] / mirror_mod.MARKER
+    held = marker.read_bytes()
+
+    def disconnected(*args):
+        marker.unlink(missing_ok=True)
+        return house["disk"] / "unavailable"
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mirror, "_on_disk", disconnected)
+        assert mirror.restore()["started"]
+        result = _wait(house)
+        assert "interrupted" in result["message"] and "disconnected" in result["error"]
+        assert not lost.exists()
+    marker.write_bytes(held)
+    assert mirror.restore()["started"]
+    _wait(house)
+    assert lost.read_bytes() == original

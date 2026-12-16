@@ -24,9 +24,9 @@ def _empty_views() -> dict[str, str]:
 def test_every_sidebar_view_that_can_be_empty_names_what_is_missing():
     views = set(re.findall(r'data-view="([a-z-]+)"', PAGE))
     # All and Memories (moments) are the gallery itself; On This Day
-    # (memories) opens the viewer; Duplicates and the private folder have
-    # screens of their own for "nothing here".
-    expected = views - {"all", "moments", "memories", "duplicates", "private"}
+    # (memories) opens the viewer; Duplicates, the private folder and Home
+    # have screens of their own for "nothing here".
+    expected = views - {"all", "moments", "memories", "duplicates", "private", "home"}
     assert expected <= set(_empty_views()), expected - set(_empty_views())
 
 
