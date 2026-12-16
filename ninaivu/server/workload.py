@@ -150,6 +150,10 @@ def background_request(path: str, headers: Any = None, args: Any = None) -> bool
     return args is not None and args.get("frame") == "1"
 
 
+#: What a phone sends its photographs to: the phone inbox (WebDAV) and the
+#: phone backup.
+_PHONES = ("/dav", "/api/phone-backup/")
+
 #: Where video and audio are streamed from.
 _STREAMS = ("/api/file/", "/api/proxy/", "/api/live-video/")
 
@@ -250,6 +254,11 @@ class Workload:
         self.others = OtherLoad()
         #: Whether the catch-up was last allowed to run, for the two bars.
         self._catching_up = False
+        #: When a phone last sent photographs (the phone inbox, the phone backup).
+        self._phone_at = 0.0
+        #: What the household and the memory leave for the analysis (server/pressure.py).
+        from .pressure import Pressure                      # noqa: PLC0415
+        self.pressure = Pressure(self)
 
     # -- what the household is doing ---------------------------------------
 
@@ -263,6 +272,8 @@ class Workload:
             self._browsing_at = now
             if not background:
                 self._person_at = now
+            if path.startswith(_PHONES):
+                self._phone_at = now
             if ranged and path.startswith(_STREAMS):
                 self._watching_at = now
 
@@ -276,6 +287,10 @@ class Workload:
 
     def browsing(self) -> bool:
         return self._clock() - self._browsing_at < BROWSING_SECONDS
+
+    def phone_backup(self) -> bool:
+        """A phone has sent photographs in the last two minutes."""
+        return self._clock() - self._phone_at < BROWSING_SECONDS
 
     def outside(self) -> bool:
         """Somebody has used Ninaivu from outside the house in the last two minutes."""
@@ -385,6 +400,10 @@ class Workload:
             return said("someone is using Ninaivu from outside the house")
         if job == UPLOAD and self.upload_full_speed():
             return None
+        if job == ANALYSIS and (short := self.pressure.hold()):
+            # In every mode, and in the catch-up: out of memory, the whole
+            # computer slows, the gallery with it (server/pressure.py).
+            return short
         if job in CATCHUP_JOBS and self.catchup_on:
             return self.catchup_hold()
         mode = self.mode
@@ -423,6 +442,14 @@ class Workload:
         if self.mode == QUIET:
             return False
         return not self.browsing() and not self.watching()
+
+    def room(self, job: str, size: int) -> int:
+        """How many of *size* workers *job* may keep busy right now. All of
+        them in maintenance; otherwise what the household, the other programs
+        and the memory leave (server/pressure.py)."""
+        if self.maintenance or job != ANALYSIS:
+            return max(1, int(size))
+        return self.pressure.room(size)
 
     def wait_turn(self, job: str, stop: threading.Event | None = None,
                   on_hold: Callable[[str | None], None] | None = None) -> bool:

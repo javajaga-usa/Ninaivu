@@ -168,13 +168,37 @@ def made_up_index(work: Path, size: int, extras: bool = True) -> Path:
                          (p + 1, f"Person {p + 1}" if p < 18 else ""))
         ids = [r[0] for r in conn.execute("SELECT id FROM assets WHERE kind='picture'")]
         faces = []
+        if extras:
+            # Each person's faces lie near a likeness of their own (ArcFace's
+            # 512 values), so the matching pages compare what a real library
+            # gives them; one face in seven named by hand, as the review
+            # queue and "Who is this?" leave them, and some set aside.
+            import numpy as np
+            nprng = np.random.default_rng(7)
+            centre = nprng.standard_normal((25, 512)).astype("float32")
+            from ninaivu.models.faces.engine import ARCFACE_MODEL_ID
         for n, asset in enumerate(ids if extras else ()):
             for _ in range(n % 3):
                 person = rng.randint(1, 24) if rng.random() < 0.6 else None
-                faces.append((asset, person, "auto" if person else "none",
-                              "[0.1,0.1,0.3,0.3]", rng.randbytes(2048)))
-        conn.executemany("INSERT INTO faces(asset_id, person_id, source, bbox, embedding) "
-                         "VALUES (?, ?, ?, ?, ?)", faces)
+                likeness = centre[person or rng.randint(1, 24)]
+                vector = (likeness + 0.6 * nprng.standard_normal(512)).astype("float32")
+                source = ("confirmed" if person and rng.random() < 0.15
+                          else "auto" if person else "none")
+                faces.append((asset, person, source, "[0.1,0.1,0.3,0.3]", vector.tobytes(),
+                              round(0.3 + 0.7 * rng.random(), 3), f"face-{asset}-{_}.webp",
+                              ARCFACE_MODEL_ID))
+        conn.executemany("INSERT INTO faces(asset_id, person_id, source, bbox, embedding, "
+                         "quality, thumb, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", faces)
+        if extras:
+            conn.execute("INSERT INTO faces_ignored(face_id, created_at) SELECT id, 0 FROM faces "
+                         "WHERE person_id IS NULL AND id % 20 = 0")
+            # Bursts: the first three photographs of every fourth folder are
+            # near-identical, so photo stacks have something to stack.
+            conn.execute(
+                "UPDATE assets SET dup_group = 'burst-' || folder WHERE id IN ("
+                "SELECT id FROM (SELECT id, folder, ROW_NUMBER() OVER (PARTITION BY folder "
+                "ORDER BY id) AS k, DENSE_RANK() OVER (ORDER BY folder) AS f FROM assets "
+                "WHERE kind = 'picture') WHERE k <= 3 AND f % 4 = 0)")
         try:
             conn.executemany(
                 "INSERT INTO descriptions(asset_id, text, model, version, made_at) "

@@ -1694,6 +1694,19 @@ def _base_app(services: Services, face: str, template: str) -> Flask:
         response.response = wrapper(handle, getattr(inner, "block_size", 32768))
         return response
 
+    @app.before_request
+    def _count_request():
+        # Background refreshes wait for a moment with no page open (server/quiet.py).
+        from .server import quiet                                   # noqa: PLC0415
+        g.ninaivu_counted = True
+        quiet.started()
+
+    @app.teardown_request
+    def _uncount_request(exc):  # noqa: ANN001, ARG001
+        from .server import quiet                                   # noqa: PLC0415
+        if g.pop("ninaivu_counted", False):
+            quiet.finished()
+
     @app.teardown_request
     def _no_transaction_outlives_its_request(exc):  # noqa: ANN001
         # Each web thread keeps its database connection for life. A write

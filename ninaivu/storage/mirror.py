@@ -85,10 +85,18 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Callable
 
-from ..utils.files import (CHUNK, create_new, move_no_replace, publish_no_replace, sha256_file,
-                           stays_inside)
+from ..utils.files import (CHUNK, create_new, drop_from_cache, keep_out_of_cache,
+                           move_no_replace, publish_no_replace, stays_inside)
+from ..utils.files import sha256_file as _sha256_file
 from ..copies import ledger
 from . import fit, mirror_place, roots as roots_kit
+
+
+def sha256_file(path: Path | str) -> str:
+    """A file's SHA-256, read without leaving it in the system's file cache:
+    every file the second copy reads, it reads once (utils/files.py)."""
+    return _sha256_file(path, cached=False)
+
 
 log = logging.getLogger(__name__)
 
@@ -1568,6 +1576,11 @@ class Mirror:
         written = 0
         try:
             with open(source, "rb") as src, create_new(partial) as out:
+                # Out of the system's file cache, both of them: a library's
+                # worth read and written pushed the index out of it, and the
+                # family's pages waited for the disk (utils/files.py).
+                keep_out_of_cache(src)
+                keep_out_of_cache(out)
                 while chunk := src.read(CHUNK):
                     if self._stop.is_set():
                         raise _Stop()
@@ -1576,6 +1589,8 @@ class Mirror:
                     written += len(chunk)
                 out.flush()
                 os.fsync(out.fileno())
+                drop_from_cache(src)
+                drop_from_cache(out)
             after = source.stat()
             if written != after.st_size or after.st_mtime != before.st_mtime:
                 raise OSError("the file changed while it was being copied")

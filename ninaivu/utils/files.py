@@ -12,9 +12,9 @@ import ctypes
 import errno
 import hashlib
 import os
-import sys
 import shutil
 import stat
+import sys
 from pathlib import Path
 
 __all__ = ["CHUNK", "LOCK_FLAGS", "copystat_unlocked", "create_new", "file_flags", "real_path",
@@ -63,12 +63,51 @@ def open_file_limit(wanted: int = OPEN_FILES_WANTED) -> tuple[int, int] | None:
     return soft, soft
 
 
-def sha256_file(path: Path | str, chunk: int = CHUNK) -> str:
-    """The SHA-256 of the file's bytes, as hex."""
+#: ``fcntl``'s F_NOCACHE on macOS: reads and writes of the file bypass the
+#: system's file cache. Not named in Python's own ``fcntl``.
+_F_NOCACHE = 48
+
+
+def keep_out_of_cache(handle) -> None:  # noqa: ANN001
+    """Ask the system not to keep what is read or written through *handle* in
+    its file cache (macOS). Elsewhere :func:`drop_from_cache` does it after.
+
+    For the second copy and its checks: reading and writing a whole library
+    pushed the index and the thumbnails out of the cache, and a family
+    member's next search read them from the disk again. During a copy to the
+    N300 a word search went from a third of a second to six (5.7)."""
+    if sys.platform != "darwin":
+        return
+    try:
+        import fcntl                                        # noqa: PLC0415
+        fcntl.fcntl(handle.fileno(), _F_NOCACHE, 1)
+    except (OSError, ValueError, ImportError, AttributeError):
+        pass
+
+
+def drop_from_cache(handle) -> None:  # noqa: ANN001
+    """Let the system forget the pages of *handle*'s file it holds (Linux),
+    once they are read, or written and flushed."""
+    advise = getattr(os, "posix_fadvise", None)
+    if advise is None:
+        return
+    try:
+        advise(handle.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def sha256_file(path: Path | str, chunk: int = CHUNK, *, cached: bool = True) -> str:
+    """The SHA-256 of the file's bytes, as hex. *cached* False reads it
+    without leaving it in the system's file cache (:func:`keep_out_of_cache`)."""
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
+        if not cached:
+            keep_out_of_cache(handle)
         while block := handle.read(chunk):
             digest.update(block)
+        if not cached:
+            drop_from_cache(handle)
     return digest.hexdigest()
 
 

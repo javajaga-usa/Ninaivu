@@ -833,6 +833,8 @@ CREATE INDEX IF NOT EXISTS idx_assets_size     ON assets(root, size, id, trashed
 -- picks this index for a count whose date bound looks selective; narrow, it
 -- then read a table row for every photograph on the visible side of the cutoff.
 CREATE INDEX IF NOT EXISTS idx_assets_date     ON assets(root, date_key, trashed, nsfw, visibility, kind, live_clip, raw_twin, stacked);
+-- The month and day ("-12-16"), for On this day (db_memories._ON_DAY_SQL).
+CREATE INDEX IF NOT EXISTS idx_assets_monthday ON assets(substr(date_key, -6));
 CREATE INDEX IF NOT EXISTS idx_assets_kind     ON assets(root, kind);
 CREATE INDEX IF NOT EXISTS idx_assets_vis      ON assets(root, visibility);
 -- A profile's own "Only to me" items: a handful, found without a walk.
@@ -1584,9 +1586,46 @@ _aggregates_lock = threading.Lock()
 _AGGREGATES_MAX = 256
 
 
+#: Keys being worked out again in the background (``cached_aggregate``'s
+#: *stale*), so that each is worked out once however many ask meanwhile.
+_REFRESHING: set[tuple] = set()
+
+
+def _refresh_in_background(full_key: tuple, generation: Any, compute, run) -> None:
+    """Work *compute* out again through *run* (which starts it off the
+    request), once per key at a time, and keep what it comes to under the
+    counter read before it started."""
+    with _aggregates_lock:
+        if full_key in _REFRESHING:
+            return
+        _REFRESHING.add(full_key)
+
+    def work() -> None:
+        try:
+            taken = time.monotonic()
+            value = compute()
+            with _aggregates_lock:
+                _AGGREGATES.pop(full_key, None)
+                _AGGREGATES[full_key] = (generation, value, taken)
+                while len(_AGGREGATES) > _AGGREGATES_MAX:
+                    _AGGREGATES.pop(next(iter(_AGGREGATES)))
+        except Exception:                                   # noqa: BLE001
+            log.warning("a remembered answer could not be worked out again", exc_info=True)
+        finally:
+            with _aggregates_lock:
+                _REFRESHING.discard(full_key)
+
+    try:
+        run(work)
+    except Exception:                                       # noqa: BLE001 - not started
+        with _aggregates_lock:
+            _REFRESHING.discard(full_key)
+        raise
+
+
 def cached_aggregate(conn: sqlite3.Connection, key: tuple, compute, *,
                      also: Sequence[str] = (), shared: bool = False,
-                     max_age: float | None = None):
+                     max_age: float | None = None, stale=None, background=None):
     """``compute()``, or its answer from before if the library has not changed.
 
     *key* must say everything the answer depends on besides the library's
@@ -1608,6 +1647,14 @@ def cached_aggregate(conn: sqlite3.Connection, key: tuple, compute, *,
 
     *max_age*, in seconds, is for a figure that also depends on rows the
     number does not follow: it is worked out again once it is that old.
+
+    *stale* and *background* are for a figure that takes seconds to work out
+    on a large library (Then and now, Young faces, the review queue's faces).
+    When the one held is out of date, ``stale(held)`` is answered at once —
+    the caller's chance to take out of it what may no longer be shown, or to
+    answer None, and it is worked out here as before — and the figure is
+    worked out again through ``background(fn)``, which runs *fn* off the
+    request, once at a time for each key. The next ask after that has it.
     """
     import copy
 
@@ -1631,6 +1678,16 @@ def cached_aggregate(conn: sqlite3.Connection, key: tuple, compute, *,
             # Most recently used last, so the oldest is first to go.
             _AGGREGATES[full_key] = _AGGREGATES.pop(full_key)
             return held[1] if shared else copy.deepcopy(held[1])
+    if held is not None and stale is not None and background is not None:
+        kept = stale(held[1] if shared else copy.deepcopy(held[1]))
+        if kept is not None:
+            try:
+                _refresh_in_background(full_key, generation, compute, background)
+            except Exception:                               # noqa: BLE001
+                log.debug("could not work a remembered answer out in the background",
+                          exc_info=True)
+            else:
+                return kept
     taken = time.monotonic()
     value = compute()
     with _aggregates_lock:
@@ -2148,6 +2205,7 @@ from .db_faces import (  # noqa: E402,F401 - re-exported
     list_people_clusters,
     list_unnamed_clusters,
     load_faces,
+    still_loose,
     mark_faces_scanned,
     mark_large_files_reviewed,
     merge_people,

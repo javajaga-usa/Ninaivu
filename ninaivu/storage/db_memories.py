@@ -29,8 +29,17 @@ from .db import (  # noqa: F401
 #: ``captured_at`` is an instant made from the camera's local wall clock, so
 #: read in UTC a photo taken at 2 a.m. in India was a memory of the day before
 #: as well. ``mtime`` is never a capture date (scanner.capture_date).
-_ON_DAY_SQL = ("(a.date_key LIKE ? OR (a.date_key = '' AND a.captured_at > 0 "
-               "AND strftime('%m-%d', a.captured_at, 'unixepoch', 'localtime') = ?))")
+#:
+#: Asked as a list of ids, the day's rows found through ``idx_assets_monthday``
+#: (the last six characters of ``date_key``, "-12-16") and the undated ones
+#: through ``idx_assets_date``. Asked as ``date_key LIKE '%-12-16'`` beside the
+#: viewer's other limits, it read every row of the library in date order and
+#: tried a screenshot's twenty name patterns on each before the day: half a
+#: second at 200,000 items, every time Home was opened. The parameters are
+#: "-MM-DD" and "MM-DD".
+_ON_DAY_SQL = ("a.id IN (SELECT id FROM assets WHERE substr(date_key, -6) = ? "
+               "UNION ALL SELECT id FROM assets WHERE date_key = '' AND captured_at > 0 "
+               "AND strftime('%m-%d', captured_at, 'unixepoch', 'localtime') = ?)")
 
 #: The year a row was taken, by the same rules. ``SUBSTR('', 1, 4)`` is '' and
 #: not NULL, so an undated row's year was '' and passed "before this year".
@@ -88,7 +97,7 @@ def query_on_this_day(
     target_md = f"-{m_str}-{d_str}"
 
     where.append(_ON_DAY_SQL)
-    params.extend([f"%{target_md}", f"{m_str}-{d_str}"])
+    params.extend([target_md, f"{m_str}-{d_str}"])
 
     mine = "LEFT JOIN user_assets ua ON ua.asset_id = a.id AND ua.user_id = ?"
     join_params = [int(viewer_id)]
@@ -282,7 +291,7 @@ def candidates_for_the_day(
 
     target = f"{month:02d}-{day:02d}"
     where.append(_ON_DAY_SQL)
-    params.extend([f"%-{target}", target])
+    params.extend([f"-{target}", target])
 
     # This year is not a memory. The point is the years you have forgotten.
     where.append(_YEAR_SQL + " < ?")

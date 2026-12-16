@@ -404,6 +404,27 @@ def load_faces(conn: sqlite3.Connection, *, person_id: int | None = None,
     return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
 
+def still_loose(conn: sqlite3.Connection, face_ids: "Sequence[int]",
+                roots: "Sequence[str] | str | None" = None) -> set[int]:
+    """Which of *face_ids* are still unnamed, not hidden from naming, and on a
+    photograph in *roots* that is not in the bin: what :func:`load_faces`
+    with ``unassigned=True`` would still read of them."""
+    wanted = [int(i) for i in face_ids]
+    found: set[int] = set()
+    for start in range(0, len(wanted), 900):
+        part = wanted[start:start + 900]
+        where, params = [f"f.id IN ({','.join('?' * len(part))})"], list(part)
+        if roots is not None:
+            roots_sql, roots_params = roots_clause("a", roots)
+            where.append(roots_sql)
+            params.extend(roots_params)
+        found.update(int(r[0]) for r in conn.execute(
+            "SELECT f.id FROM faces f JOIN assets a ON a.id = f.asset_id "
+            f"WHERE {' AND '.join(where)} AND a.trashed = 0 AND f.person_id IS NULL "
+            f"AND NOT {_IGNORED}", params))
+    return found
+
+
 def list_people(conn: sqlite3.Connection, roots: "Sequence[str] | str | None" = None, *,
                 max_visibility: int = 1, scope: str | None = None,
                 min_faces: int = 1, gate: Any = None) -> list[dict[str, Any]]:

@@ -397,3 +397,26 @@ def rank_for_person(person: Person, face_ids: Sequence[int], matrix: "np.ndarray
            if score >= floor and int(face_id) not in blocked_faces]
     out.sort(key=lambda pair: -pair[1])
     return out
+
+
+def rank_pool(person: Person, face_ids: "np.ndarray", rows: "np.ndarray", *,
+              floor: float = T_SUGGEST,
+              blocked: Iterable[tuple[int, int]] = ()) -> list[tuple[int, float]]:
+    """:func:`rank_for_person` over rows that are already unit length (the
+    review queue's kept pool, faceindex._loose_pool), read a slice at a time
+    so the half-precision pool is never copied whole into full precision."""
+    if np is None or person.centroid is None or not len(face_ids):
+        return []
+    centre = unit(person.centroid).astype("float32")
+    if rows.ndim != 2 or rows.shape[1] != centre.shape[0]:
+        return []
+    blocked_faces = {int(f) for f, p in blocked if int(p) == int(person.person_id)}
+    out: list[tuple[int, float]] = []
+    for start in range(0, rows.shape[0], 8192):
+        scores = rows[start:start + 8192].astype("float32") @ centre
+        hits = np.nonzero(scores >= floor)[0]
+        out.extend((int(face_ids[start + i]), float(scores[i])) for i in hits
+                   if int(face_ids[start + i]) not in blocked_faces)
+    out.sort(key=lambda pair: -pair[1])
+    return out
+

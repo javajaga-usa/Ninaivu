@@ -50,7 +50,7 @@ from ..family_tree import storage as family_tree
 from ..then_and_now import storage as born_store
 from ...api._body import json_object
 from ...server import visibility
-from ...api.api import _cfg, _conn, _gate, _thumb_version, bp
+from ...api.api import _cfg, _conn, _gate, _in_background, _thumb_version, _still_visible, bp
 
 log = logging.getLogger(__name__)
 
@@ -223,10 +223,55 @@ def _suggestions() -> dict[str, Any]:
            tuple(sorted(born_store.born(conn).items())),
            tuple((int(r["person_a"]), int(r["person_b"]), r["kind"])
                  for r in family_tree.relations(conn)))
-    # One at a time: two people opening it at once would read every face twice.
-    with _working:
-        return db.cached_aggregate(conn, key, _find, also=(db.FACES_GENERATION_KEY,),
-                                   max_age=3600)
+
+    def work() -> dict[str, Any]:
+        # One at a time: two people opening it at once would read every face twice.
+        with _working:
+            return _find()
+
+    # Every face naming or face pass moves the counter, and reading every
+    # unnamed face again is seconds on a large library: the suggestions from
+    # before are answered, less what may no longer be suggested, and worked
+    # out afresh in the background.
+    return db.cached_aggregate(conn, key, work, also=(db.FACES_GENERATION_KEY,),
+                               max_age=3600, stale=_still_suggested, background=_in_background)
+
+
+def _still_suggested(found: dict[str, Any]) -> dict[str, Any]:
+    """Suggestions worked out before a change, less a face named since, a
+    photograph this viewer may no longer open, a "not this person" said
+    since, and anybody they may no longer see on the People page."""
+    conn = _conn()
+    people = _people()
+    items = [item for group in found.get("people", ()) for item in group["faces"]]
+    shown = _still_visible([item["asset_id"] for item in items], kinds=["picture"])
+    faces = sorted({int(item["face_id"]) for item in items})
+    unnamed: set[int] = set()
+    for start in range(0, len(faces), 900):
+        part = faces[start:start + 900]
+        unnamed.update(int(r[0]) for r in conn.execute(
+            f"SELECT id FROM faces WHERE person_id IS NULL AND id IN ({','.join('?' * len(part))}) "
+            "AND NOT EXISTS (SELECT 1 FROM faces_ignored i WHERE i.face_id = faces.id)", part))
+    blocked = {(int(f), int(p)) for f, p in db.rejections(conn)}
+
+    def keep(item: dict[str, Any]) -> bool:
+        return (int(item["face_id"]) in unnamed and int(item["asset_id"]) in shown
+                and (int(item["face_id"]), int(item["person_id"])) not in blocked
+                and all(int(f["id"]) in people for f in item.get("family", ()))
+                and (item.get("also") is None or int(item["also"]["id"]) in people))
+
+    groups = []
+    for group in found.get("people", ()):
+        pid = int(group["person"]["id"])
+        if pid not in people:
+            continue
+        kept = [item for item in group["faces"] if keep(item)]
+        if kept:
+            groups.append({**group, "person": {**group["person"], "name": people[pid]["name"]},
+                           "faces": kept})
+    found["people"] = groups
+    found["ask_born"] = [p for p in found.get("ask_born", ()) if int(p["id"]) in people]
+    return found
 
 
 @bp.get("/api/young-faces")

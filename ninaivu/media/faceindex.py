@@ -439,42 +439,82 @@ class FaceIndexer:
         person = people.get(int(person_id))
         if person is None or person.centroid is None or faces_mod.np is None:
             return []
-        loose = db.load_faces(conn, unassigned=True, roots=roots,
-                              min_quality=CLUSTER_MIN_QUALITY)
         # Compared against the person's centroid, so only faces of its length
         # (SFace's and ArcFace's are both in the table after a switch).
-        width = 4 * int(self.embed_dim or len(person.centroid))
-        face_ids, blobs = [], []
-        for row in loose:
-            blob = row["embedding"]
-            if blob and len(blob) == width and not row.get("hidden"):
-                face_ids.append(int(row["id"]))
-                blobs.append(blob)
-        matrix = faces_mod.np.frombuffer(b"".join(blobs), dtype="float32").reshape(
-            len(blobs), width // 4) if blobs else None
+        dim = int(self.embed_dim or len(person.centroid))
+        pool = self._loose_pool(conn, roots, dim)
         blocked = db.rejections(conn, person_id=int(person_id))
-        ranked = facematch.rank_for_person(person, face_ids, matrix, blocked=blocked,
-                                           floor=self.thresholds.suggest) if blobs else []
-
-        by_id = {int(r["id"]): r for r in loose}
+        ranked = facematch.rank_pool(person, pool["ids"], pool["rows"], blocked=blocked,
+                                     floor=self.thresholds.suggest)
+        # The pool may be from before the last naming or hiding (it is read
+        # again in the background then): each guess is checked against the
+        # index as it is, best first, until there are enough.
         out = []
-        for face_id, score in ranked[:limit]:
-            row = by_id.get(face_id)
-            if not row:
-                continue
-            try:
-                bbox = json.loads(row["bbox"])
-            except (TypeError, ValueError):
-                bbox = []
-            out.append({
-                "face_id": face_id,
-                "asset_id": int(row["asset_id"]),
-                "score": round(score, 4),
-                "quality": round(float(row["quality"] or 0), 4),
-                "thumb": row["thumb"],
-                "bbox": bbox,
-            })
+        for start in range(0, len(ranked), max(limit * 2, 100)):
+            part = ranked[start:start + max(limit * 2, 100)]
+            loose = db.still_loose(conn, [face_id for face_id, _ in part], roots)
+            for face_id, score in part:
+                if face_id not in loose:
+                    continue
+                asset_id, quality, thumb, bbox = pool["about"][face_id]
+                try:
+                    box = json.loads(bbox)
+                except (TypeError, ValueError):
+                    box = []
+                out.append({
+                    "face_id": face_id,
+                    "asset_id": asset_id,
+                    "score": round(score, 4),
+                    "quality": round(quality, 4),
+                    "thumb": thumb,
+                    "bbox": box,
+                })
+                if len(out) >= limit:
+                    return out
         return out
+
+    def _loose_pool(self, conn, roots: Sequence[str] | str, dim: int) -> dict[str, Any]:
+        """Every unnamed face's likeness, read once and kept for every person's
+        review queue (they all compare against the same faces).
+
+        Reading them was most of a second at 200,000 photographs, for each
+        person opened and again after each face named. Kept as unit-length
+        half-precision rows (about 70 MB for 70,000 ArcFace faces, half what
+        reading them took each time); when a face is named, hidden or found,
+        the pool from before is used while it is read again in the background,
+        and :meth:`suggestions` checks each guess against the index."""
+        path = conn.execute("PRAGMA database_list").fetchone()[2] or ""
+        np = faces_mod.np
+        width = 4 * int(dim)
+
+        def read() -> dict[str, Any]:
+            here = db.connect(path) if path else conn
+            ids, blobs, about = [], [], {}
+            for row in db.load_faces(here, unassigned=True, roots=roots,
+                                     min_quality=CLUSTER_MIN_QUALITY):
+                blob = row["embedding"]
+                if blob and len(blob) == width and not row.get("hidden"):
+                    face_id = int(row["id"])
+                    ids.append(face_id)
+                    blobs.append(blob)
+                    about[face_id] = (int(row["asset_id"]), float(row["quality"] or 0),
+                                      row["thumb"], row["bbox"])
+            rows = np.zeros((0, int(dim)), dtype="float16")
+            if blobs:
+                matrix = np.frombuffer(b"".join(blobs), dtype="float32").reshape(len(blobs), int(dim))
+                norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+                norms[norms == 0] = 1.0
+                rows = (matrix / norms).astype("float16")
+            return {"ids": np.asarray(ids, dtype="int64"), "rows": rows, "about": about}
+
+        def later(work: Callable[[], None]) -> None:
+            from ..server import quiet                           # noqa: PLC0415
+            quiet.later(work)
+
+        key = ("loose faces", tuple(roots) if isinstance(roots, (list, tuple)) else roots, int(dim))
+        return db.cached_aggregate(
+            conn, key, read, also=(db.FACES_GENERATION_KEY, db.FACE_GROUPS_GENERATION_KEY),
+            shared=True, stale=lambda held: held, background=later if path else None)
 
     # -- reporting --------------------------------------------------------
     def status(self, conn, root: str) -> dict[str, Any]:
