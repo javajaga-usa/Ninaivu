@@ -17,7 +17,7 @@ from ..server import auth
 from ..server.auth import current_user, require_admin
 from ..storage import nested_roots
 from ..server.config import Config, default_browse_roots, is_browsable, is_forbidden_root, shell_namespace_hint
-from ._body import json_object, validate_folder_text
+from ._body import folder_text, json_object
 
 # The blueprints and the shared helpers stay in api.py: these routes
 # are registered on the same two blueprints they always were, so every
@@ -199,11 +199,9 @@ def _root_refusal(path: Path, cfg: Config) -> str:
 def browse():
     """Server-side directory picker, so nobody has to type an absolute path."""
     cfg = _cfg()
-    raw = request.args.get("path", "").strip()
     # A NUL byte cannot be in any path; os.stat raised ValueError on it,
     # which nothing below expected, and the picker got a 500.
-    if "\x00" in raw:
-        abort(400, description="That is not a folder on this computer.")
+    raw = folder_text(request.args.get("path", ""))
     if raw:
         target = Path(raw).expanduser()
     elif cfg.active_root:
@@ -332,8 +330,7 @@ def take_in_nested(cfg: Config, conn, target: str) -> list[str]:
 def set_root():
     cfg = _cfg()
     data = json_object()
-    raw = str(data.get("path", "")).strip()
-    validate_folder_text(raw)
+    raw = folder_text(data.get("path", ""))
     if not raw:
         return jsonify({"error": "Path required"}), 400
 

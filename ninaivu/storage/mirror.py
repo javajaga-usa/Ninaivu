@@ -677,6 +677,9 @@ class Mirror:
             "away": str(away or ""),
             # The same, for the page to say in its own language.
             "away_said": away.as_json() if away else None,
+            # And why, as a code that is the same on every platform:
+            # folder_missing, drive_disconnected or share_disconnected.
+            "away_reason": getattr(away, "reason", None) if away else None,
             "short_of_room": free is not None and owed_bytes + RESERVE > free,
             "same_disk_as": mirror_place._same_disk(folder, roots) if there else "",  # noqa: SLF001
             # On a share, the copy's record but not its marker: see _know_the_disk.

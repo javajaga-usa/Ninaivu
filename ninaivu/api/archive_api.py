@@ -51,7 +51,7 @@ from ..archive.scanner import (MODE_COPY, MODE_DRY_RUN, MODE_VERIFY, ArchiveJob,
                               resolve_archive_destination, resume_scan,
                               start_scan, stop_scan)
 from ..server.auth import current_user, require_admin
-from ._body import json_body, json_object, validate_folder_text
+from ._body import folder_text, json_body, json_object
 
 archive_bp = Blueprint("archive", __name__)
 
@@ -821,6 +821,9 @@ def _listed(data: dict, key: str) -> list:
     value = data.get(key) or []
     if not isinstance(value, (list, tuple)):
         abort(400, description="Send the folders and kinds of file as lists.")
+    if key == "source_dirs":
+        for entry in value:
+            folder_text(entry.get("path") if isinstance(entry, dict) else entry)
     return list(value)
 
 
@@ -833,6 +836,7 @@ def _destination_text(data: dict) -> str:
     value = data.get("destination_dir") or ""
     if not isinstance(value, str):
         abort(400, description="The destination must be a folder path.")
+    folder_text(value)
     return value
 
 
@@ -1404,12 +1408,8 @@ def adopt():
     """
     data = json_object()
     cfg = _cfg()
-    if data.get("path") is not None and not isinstance(data["path"], str):
-        return jsonify({"error": "path is a folder's path.", "status": 400}), 400
-    destination = (data.get("path")
-                   or adb.load_settings().get("destination_dir") or "").strip()
-
-    validate_folder_text(destination)
+    destination = (folder_text(data.get("path"))
+                   or folder_text(adb.load_settings().get("destination_dir")))
     if not destination:
         return jsonify({"error": "There is no finished archive to add yet."}), 400
 

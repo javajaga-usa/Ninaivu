@@ -28,7 +28,7 @@ from ..media.scanner import Scanner
 from ..server.config import BROWSER_NATIVE, Config, clean_home_name, house_name
 from ..utils import proxies
 from ..server.auth import ROLE_LABELS, VIS_NAMES, current_user, require_admin
-from ._body import json_body, json_object
+from ._body import folder_text, json_body, json_object
 from ..words import refusal, said
 
 
@@ -1595,7 +1595,7 @@ def remove_library():
     """Stop indexing a library folder. Files on disk are never touched."""
     cfg = _cfg()
     conn = _conn()
-    path = str(request.args.get("path", "")).strip()
+    path = folder_text(request.args.get("path", ""))
     if not path:
         return jsonify({"error": "Which folder?"}), 400
 
@@ -1753,7 +1753,7 @@ def set_active_library():
     """Choose which folder the console's Visibility tab operates on."""
     cfg = _cfg()
     data = json_object()
-    path = str(data.get("path", "")).strip()
+    path = folder_text(data.get("path", ""))
     if path not in cfg.roots:
         return jsonify({"error": "That folder is not in the library."}), 404
     cfg.active_root = path
@@ -3296,7 +3296,7 @@ def fit_report():
     listed (1000); the counts are always whole."""
     from ..storage import fit                                 # noqa: PLC0415
     cfg = _cfg()
-    target = (request.args.get("target") or cfg.mirror_dir or "").strip()
+    target = folder_text(request.args.get("target") or cfg.mirror_dir or "")
     if not target:
         return jsonify(refusal("Choose a folder to put the files in.")), 400
     limit = _whole("limit", 1000, 10000)

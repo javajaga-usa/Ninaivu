@@ -34,7 +34,7 @@ from ..server.auth import current_user, require_admin
 from ..server import auth
 from ..storage import db
 from ..storage import reroot as reroot_kit
-from ._body import json_object
+from ._body import folder_text, json_object
 from ..words import body_for, refusal, said
 
 log = logging.getLogger(__name__)
@@ -215,8 +215,8 @@ def reroot():
     honest way to offer something that rewrites every path in the index.
     """
     body = json_object()
-    old = str(body.get("from") or "").strip()
-    new = str(body.get("to") or "").strip()
+    old = folder_text(body.get("from"))
+    new = folder_text(body.get("to"))
     dry_run = bool(body.get("dry_run", True))
     if not old or not new:
         return jsonify({"error": "Give the folder it is recorded as, and the "
@@ -353,7 +353,7 @@ def export_start():
     """Write a full export of the index into the folder given."""
     from ..storage import full_export                    # noqa: PLC0415
     body = json_object()
-    folder = str(body.get("folder") or "").strip()
+    folder = folder_text(body.get("folder"))
     cfg = _cfg()
     try:
         _the_exporter().start(cfg, Path(folder),
@@ -371,7 +371,7 @@ def import_look():
     manifest; and the start of reading every file in it through
     (full_export.Checker), which the page follows with the export status."""
     from ..storage import full_export                    # noqa: PLC0415
-    path = str(json_object().get("path") or "").strip()
+    path = folder_text(json_object().get("path"))
     if not path:
         return jsonify({"error": "Give the export file, or the folder it is in."}), 400
     cfg = _cfg()
@@ -395,7 +395,7 @@ def import_ask():
     """
     from ..storage import full_export                    # noqa: PLC0415
     from . import server_api                             # noqa: PLC0415
-    path = str(json_object().get("path") or "").strip()
+    path = folder_text(json_object().get("path"))
     if not path:
         return jsonify({"error": "Give the export file, or the folder it is in."}), 400
     cfg = _cfg()

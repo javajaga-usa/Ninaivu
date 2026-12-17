@@ -3931,7 +3931,6 @@
   "opencv is not installed": "opencv is not installed",
   "outside the folders you can manage": "outside the folders you can manage",
   "passphrase must be text": "passphrase must be text",
-  "path is a folder's path.": "path is a folder's path.",
   "people must be a list of up to 10 ids": "people must be a list of up to 10 ids",
   "person_id must be a number.": "person_id must be a number.",
   "refusing a name outside the off-site folder": "refusing a name outside the off-site folder",
@@ -5321,7 +5320,6 @@
   "Nothing is hidden": "Nothing is hidden",
   "Nothing here yet.": "Nothing here yet.",
   "Show everything": "Show everything",
-  "That is not a folder on this computer.": "That is not a folder on this computer.",
   "That number is too large.": "That number is too large.",
   "That folder or file name has a character no folder can have.": "That folder or file name has a character no folder can have.",
   "The destination must be a folder path.": "The destination must be a folder path.",
@@ -5675,5 +5673,8 @@
   "Lotus": "Lotus",
   "Marigold": "Marigold",
   "Kolam": "Kolam",
-  "Compare with the original": "Compare with the original"
+  "Compare with the original": "Compare with the original",
+  "Choose a folder first.": "Choose a folder first.",
+  "That folder name is too long.": "That folder name is too long.",
+  "Write the folder as text.": "Write the folder as text."
 }

@@ -26,6 +26,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from .. import problems
 from ..utils.files import stays_inside
 from ..words import Said
 from . import roots as roots_kit
@@ -142,6 +143,7 @@ def describe(folder: str, roots: list[str], state_dir: Path | str, *,
         reason = away(str(folder), mount, fstype)
         out["away"] = str(reason or "")
         out["away_said"] = reason.as_json() if reason else None
+        out["away_reason"] = getattr(reason, "reason", None)
         return out
     out["writable"] = os.access(target, os.W_OK)
     out["free_bytes"], out["total_bytes"] = room(target, on_copy)
@@ -164,27 +166,46 @@ def describe(folder: str, roots: list[str], state_dir: Path | str, *,
     return out
 
 
+def _because(reason: str, message: Said) -> Said:
+    """*message* with its stable *reason* (``ninaivu/problems.py``) on it, so
+    a page, a test or another computer tells the cases apart by the code and
+    not by the English, which differs by platform (a share, a drive letter)."""
+    message.reason = reason
+    return message
+
+
 def away(folder: str, mount: str = "", fstype: str = "") -> Said | None:
     """Why the second copy's *folder* is not there, in what-to-do words, or
     None when it is. *mount* and *fstype* are what the folder was on when it
-    was last seen, so a share that has gone is called a share."""
+    was last seen, so a share that has gone is called a share.
+
+    The answer's ``reason`` is ``share_disconnected``, ``drive_disconnected``
+    (the disk it was on is not plugged in) or ``folder_missing`` (the disk is
+    there and the folder is not), the same on every platform."""
     target = Path(str(folder or "")).expanduser()
     try:
         if target.is_dir() and not roots_kit.ghost_volume(target):
             return None
-    except OSError:
+    except (OSError, ValueError):
         pass
-    where = mount or str(roots_kit.volume_of(target) or "")
+    try:
+        where = mount or str(roots_kit.volume_of(target) or "")
+    except (OSError, ValueError):
+        where = ""
     if is_network(fstype):
-        return Said("The network share at {where} is not connected. Connect to it again "
-                    "(on a Mac: Finder, Go, Connect to Server) and the copy carries on "
-                    "by itself within ten minutes.", where=where)
+        return _because(problems.SHARE_DISCONNECTED, Said(
+            "The network share at {where} is not connected. Connect to it again "
+            "(on a Mac: Finder, Go, Connect to Server) and the copy carries on "
+            "by itself within ten minutes.", where=where))
     if where and Path(where).is_dir() and not roots_kit.ghost_volume(Path(where)):
-        return Said("That folder is not there. Is the disk plugged in?")
+        return _because(problems.FOLDER_MISSING,
+                        Said("That folder is not there. Is the disk plugged in?"))
     if where and where not in ("/", "\\"):
-        return Said("The disk at {where} is not plugged in. Plug it in and the copy "
-                    "carries on by itself within ten minutes.", where=where)
-    return Said("That folder is not there. Is the disk plugged in?")
+        return _because(problems.DRIVE_DISCONNECTED, Said(
+            "The disk at {where} is not plugged in. Plug it in and the copy "
+            "carries on by itself within ten minutes.", where=where))
+    return _because(problems.FOLDER_MISSING,
+                    Said("That folder is not there. Is the disk plugged in?"))
 
 
 def _rel(path: str) -> str:
