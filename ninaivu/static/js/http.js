@@ -95,6 +95,61 @@ export function forgetInflight() {
   inflight.clear();
 }
 
+/* -- one transport, one way of failing -------------------------------------
+ *
+ * The family app's requests and the console's used to build their own errors,
+ * each slightly differently: a body that was not JSON was "Unexpected
+ * response" in one and a SyntaxError in the other, and neither kept the
+ * server's stable reason. Both now fail through apiError(), so every caller
+ * can read `error.status`, `error.reason` (a code from ninaivu/problems.py
+ * that never changes with the wording or the language) and `error.data`,
+ * and both tell a cancelled request apart with cancelled().
+ */
+
+/** The error for an answer that was not a success: the server's own sentence
+ *  in the reader's language, its status, its stable reason and its body. */
+export function apiError(response, data, url = '') {
+  if (response.status === 401 && !data?.needs_password) reportUnauthorized(url);
+  return Object.assign(new Error(i18n.fromServer(data, response.statusText)), {
+    status: response.status,
+    reason: data?.reason || reasonFor(response.status),
+    data,
+  });
+}
+
+/** The general reason for a status, for an answer that did not say one
+ *  (a proxy's 502, an older server). The same list as ninaivu/problems.py. */
+export function reasonFor(status) {
+  return ({
+    400: 'bad_request', 401: 'signed_out', 403: 'forbidden', 404: 'not_found',
+    405: 'method_not_allowed', 409: 'conflict', 410: 'gone', 413: 'too_large',
+    415: 'unsupported_type', 429: 'too_many_requests', 500: 'server_error',
+    501: 'not_available_here', 502: 'unreachable', 503: 'unavailable',
+  })[status] || (status >= 500 ? 'server_error' : 'bad_request');
+}
+
+/** True for a request that was called off (an AbortController, a newer
+ *  search, the page going away): not a failure to show anybody. */
+export function cancelled(error) {
+  return error?.name === 'AbortError';
+}
+
+/** The body of *response* as JSON (null when empty), or an error that says
+ *  the server answered with something else. */
+async function readJson(response, url) {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw Object.assign(new Error(`Unexpected response from ${url}`), {
+      // 'bad_response' is the browser's own: the server never sends it.
+      status: response.status, reason: response.ok ? 'bad_response' : reasonFor(response.status),
+      data: null,
+    });
+  }
+}
+
 async function request(url, options = {}) {
   // X-Requested-With says this came from a script, not a form. A multipart
   // body (a voice story) is what a cross-origin form can also send, so the
@@ -103,25 +158,13 @@ async function request(url, options = {}) {
     ...options,
     headers: { Accept: 'application/json', 'X-Requested-With': 'fetch', ...(options.headers || {}) },
   });
-  const text = await response.text();
-  let data = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    throw new Error(`Unexpected response from ${url}`);
-  }
-  if (!response.ok) {
-    // A 401 carrying `needs_password` is this request asking you to confirm
-    // who you are before it does something irreversible — not a session that
-    // has ended. Raising the sign-in screen for it put the gate on top of the
-    // dialog doing the asking, and signed somebody out of their own gallery
-    // for mistyping a password into a delete box.
-    if (response.status === 401 && !data?.needs_password) reportUnauthorized(url);
-    throw Object.assign(new Error(i18n.fromServer(data, response.statusText)), {
-      status: response.status,
-      data,
-    });
-  }
+  const data = await readJson(response, url);
+  // A 401 carrying `needs_password` is this request asking you to confirm
+  // who you are before it does something irreversible — not a session that
+  // has ended. Raising the sign-in screen for it put the gate on top of the
+  // dialog doing the asking, and signed somebody out of their own gallery
+  // for mistyping a password into a delete box (apiError keeps that rule).
+  if (!response.ok) throw apiError(response, data, url);
   return data;
 }
 
@@ -190,6 +233,9 @@ export async function consoleJson(url, options = {}) {
       body: options.body ? JSON.stringify(options.body) : undefined,
     });
   } catch (error) {
+    // Called off by the page itself: no answer was wanted, and the server is
+    // not away. Only a request that got nothing raises the offline notice.
+    if (cancelled(error)) throw error;
     // No answer at all: the server is stopped or unreachable. Said to the
     // console (admin.js), which shows its offline notice and waits for it.
     for (const handler of unreachableHandlers) {
@@ -197,17 +243,10 @@ export async function consoleJson(url, options = {}) {
     }
     throw error;
   }
-  const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!response.ok) {
-    // A 401 carrying `needs_password` is a request asking you to confirm
-    // who you are before something irreversible — not a session that has
-    // ended. The same 401 means two different things, and only one of them
-    // should raise the sign-in screen.
-    if (response.status === 401 && !data?.needs_password) reportUnauthorized(url);
-    throw Object.assign(new Error(i18n.fromServer(data, response.statusText)),
-      { status: response.status, data });
-  }
+  const data = await readJson(response, url);
+  // The same rule as the family app's: a 401 with `needs_password` is a
+  // confirmation, not an ended session (apiError).
+  if (!response.ok) throw apiError(response, data, url);
   return data;
 }
 

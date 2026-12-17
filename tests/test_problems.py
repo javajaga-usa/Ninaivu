@@ -205,3 +205,12 @@ def test_a_disk_that_is_not_plugged_in(tmp_path, monkeypatch):
 def test_a_nul_in_the_second_copy_folder_is_away_not_a_crash():
     from ninaivu.storage import mirror_place
     assert mirror_place.away("/tmp/a\x00b") is not None
+
+
+def test_the_browser_knows_the_same_reason_for_each_status():
+    """http.js gives an answer with no reason its status's; the list must be
+    this one, or the page and the server disagree about the same refusal."""
+    text = (ROOT / "ninaivu" / "static" / "js" / "http.js").read_text(encoding="utf-8")
+    table = re.search(r"return \(\{(.*?)\}\)\[status\]", text, re.S).group(1)
+    found = {int(code): reason for code, reason in re.findall(r"(\d{3}): '([a-z_]+)'", table)}
+    assert found == problems.BY_STATUS
