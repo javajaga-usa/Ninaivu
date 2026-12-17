@@ -168,6 +168,22 @@ def test_the_review_queue_never_offers_a_face_named_since(scanned):
 
 # --- photo stacks ----------------------------------------------------------------------------------
 
+def test_large_first_stack_build_waits_for_quiet(burst, as_family, monkeypatch):  # noqa: F811
+    from ninaivu.server import quiet
+
+    burst["cfg"].photo_stacks = True
+    queued = []
+    monkeypatch.setattr(stacks, "_INLINE_CANDIDATES", 2)
+    monkeypatch.setattr(quiet, "later", queued.append)
+    tiles, _ = _tiles(as_family)
+    assert all(a in tiles for a in burst["beach"])
+    assert len(queued) == 1
+    queued.pop()()
+    tiles, _ = _tiles(as_family)
+    assert tiles[burst["sharpest"]][7] == 4
+    assert not queued
+
+
 def test_the_gallery_does_not_rebuild_the_stacks_on_its_request(burst, as_family):  # noqa: F811
     conn, cfg = burst["conn"], burst["cfg"]
     cfg.photo_stacks = True
