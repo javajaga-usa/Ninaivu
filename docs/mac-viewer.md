@@ -76,3 +76,14 @@ address, so a web page elsewhere cannot reach it. Links you copy to send
 The server side is two reads, `GET /api/thumbs/index` and
 `GET /api/thumbs/pack` (`ninaivu/api/api_thumb_store.py`), which decide what
 may be given out exactly as `/api/thumb/<id>` does.
+
+## Checking it
+
+On a Mac with the Xcode command line tools, `bash installers/macos/viewer/test.sh`
+runs the photo store's native checks against stand-in servers, with no
+network and nothing written to your own store: its size limit over every
+server and person, two servers and two profiles kept apart, a hidden or
+turned photograph gone after a refresh (and after a second), a listing cut
+short that clears nothing, a fill called off and picked up again, a
+signed-out profile, and a restart. Tests & Linting runs them on Apple
+silicon, and the release runs them before the Viewer is packaged.

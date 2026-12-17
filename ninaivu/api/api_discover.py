@@ -33,9 +33,9 @@ from flask import abort, jsonify
 
 from ..media import media
 from ..server import visibility
-from ..server.auth import current_user, require_family
+from ..server.auth import VIS_HIDDEN, current_user, require_family
 from ..storage import db, edits
-from .api import _asset_file, _conn, _gate, _recipe, _viewing_copy, bp
+from .api import _asset_file, _conn, _gate, _recipe, _swatch, _viewing_copy, bp
 
 #: How many of each shelf Home is sent.
 SHELF = 12
@@ -204,6 +204,73 @@ def discover():
         out["places"] = _places(conn, gate)
         out["activity"] = _activity(conn, gate, user, time.time())
     return jsonify(out)
+
+
+#: How many photographs Home's date-diverse sample holds (plan NIN-009).
+SPREAD = 24
+
+#: Columns read for a sample photograph: what the cover needs and nothing more.
+_SPREAD_COLUMNS = ("id", "width", "height", "kind", "thumb", "visibility", "date_key",
+                   "indexed_at", "rotation", "color")
+
+
+def _spread(conn: sqlite3.Connection, gate: visibility.Viewer, today: date,
+            size: int = SPREAD) -> list[dict[str, Any]]:
+    """A small sample of this viewer's photographs drawn across the whole
+    timeline: months evenly spaced from the first to the last, one photograph
+    from each. Home's first page is the newest 120 items, and in a library
+    with thousands of recent imports every one of those can be from the same
+    afternoon; this gives the covers other years for company.
+
+    Only what the gallery would show this viewer: the gate, no bin, nothing
+    explicit, no screenshots or documents, nothing hidden, only photographs
+    with a thumbnail. A video-only or empty view gets an empty list."""
+    gate_sql, gate_params = gate.sql("a")
+
+    def compute() -> list[dict[str, Any]]:
+        try:
+            months = [str(row[0]) for row in conn.execute(
+                "SELECT DISTINCT substr(a.date_key, 1, 7) AS m FROM assets a "
+                "WHERE a.trashed = 0 AND a.nsfw = 0 AND a.kind = 'picture' "
+                f"AND a.thumb IS NOT NULL AND a.visibility != ? AND {gate_sql} "
+                "AND a.date_key GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]*' ORDER BY m",
+                (VIS_HIDDEN, *gate_params))]
+        except sqlite3.OperationalError:
+            return []
+        if not months:
+            return []
+        if len(months) > size:
+            step = (len(months) - 1) / (size - 1) if size > 1 else 0
+            months = sorted({months[round(i * step)] for i in range(size)})
+        recipe = _recipe()
+        seed = int(today.strftime("%Y%m%d"))
+        picked: list[dict[str, Any]] = []
+        for month in months:
+            rows, _ = db.query_assets(
+                conn, gate=gate, kinds=["picture"], no_screens=True,
+                date_from=month + "-00", date_to=month + "-99", sort="random", seed=seed,
+                limit=4, columns=_SPREAD_COLUMNS, with_total=False)
+            for row in rows:
+                if not row.get("thumb") or row.get("visibility") == VIS_HIDDEN:
+                    continue
+                width, height = row.get("width") or 0, row.get("height") or 0
+                aspect = round(width / height * 100) if width and height else 100
+                picked.append({"id": int(row["id"]), "aspect": max(30, min(400, aspect)),
+                               "v": media.thumb_version(row, recipe),
+                               "swatch": _swatch(row.get("color")) if row.get("color") else "",
+                               "day": str(row.get("date_key") or "")[:10]})
+                break
+        picked.sort(key=lambda shot: shot["day"], reverse=True)
+        return picked
+
+    return db.cached_aggregate(conn, ("discover-spread", gate_sql, tuple(gate_params),
+                                      today.isoformat(), size), compute, max_age=6 * 3600)
+
+
+@bp.get("/api/discover/spread")
+def discover_spread():
+    """Home's date-diverse sample for whoever is asking; see :func:`_spread`."""
+    return jsonify({"items": _spread(_conn(), visibility.current(), date.today())})
 
 
 def _may_see(conn: sqlite3.Connection, asset_id: int | None) -> bool:

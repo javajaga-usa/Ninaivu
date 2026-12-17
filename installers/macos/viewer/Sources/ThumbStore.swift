@@ -31,7 +31,9 @@ final class ThumbStore {
     private var cookies: [Int: String] = [:]
     private var running: Task<Void, Never>?
     private static let budget = PhotoBudget(root: cachesFolder())
-    private static var limit: Int64 { Int64(Settings.storeLimitGB) << 30 }
+    private static var limit: Int64 { limitForTests ?? Int64(Settings.storeLimitGB) << 30 }
+    /// The native checks (Tests/store.swift) set a budget of a few kilobytes.
+    static var limitForTests: Int64?
     private let pending = DispatchQueue(label: "org.ninaivu.viewer.browse", qos: .utility)
     private var stopped = false
     private let path = NWPathMonitor()
@@ -51,7 +53,12 @@ final class ThumbStore {
     }
 
     static func cachesFolder() -> URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        // The native checks keep their store in a folder of their own, never
+        // in the person's real one.
+        if let folder = ProcessInfo.processInfo.environment["NINAIVU_VIEWER_CACHES"], !folder.isEmpty {
+            return URL(fileURLWithPath: folder, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("org.ninaivu.viewer", isDirectory: true)
     }
 
@@ -164,8 +171,25 @@ final class ThumbStore {
 
     private struct Gone: Error { let why: String }
 
-    private func fill() async {
-        guard let person = lock.held({ person }), let cookie = lock.held({ cookies[person] }) else { return }
+    /// How one fill ended: the menu's line, and what the native checks read.
+    enum Outcome: Equatable {
+        case upToDate(Int)
+        case stopped(String)
+        case cancelled
+        case waiting(String)
+        case nobody
+    }
+
+    /// One fill for *person* now, awaited (the native checks; the app's own
+    /// fills go through noticed()).
+    func refresh(person: Int, cookie: String) async -> Outcome {
+        lock.held { cookies[person] = cookie; self.person = person }
+        return await fill()
+    }
+
+    @discardableResult
+    private func fill() async -> Outcome {
+        guard let person = lock.held({ person }), let cookie = lock.held({ cookies[person] }) else { return .nobody }
         do {
             let wanted = try await listing(cookie)
             try Task.checkCancellation()
@@ -178,7 +202,7 @@ final class ThumbStore {
                 var done = 0
                 let total = order.count, have = total - missing.count
                 for start in stride(from: 0, to: missing.count, by: 400) {
-                    if Task.isCancelled { return }
+                    if Task.isCancelled { return .cancelled }
                     if lock.held({ expensive }) { throw Gone(why: "paused on a metered network") }
                     let slice = Array(missing[start..<min(start + 400, missing.count)])
                     // Four packs at a time, a hundred pictures each.
@@ -196,12 +220,16 @@ final class ThumbStore {
                 Self.say("Photo store: \(size) px pictures \(total) of \(total) · \(Self.bytes(used))")
             }
             Self.say("Photo store: up to date, \(order.count) pictures · \(Self.bytes(used))")
+            return .upToDate(order.count)
         } catch let gone as Gone {
             Self.say("Photo store: \(gone.why)")
+            return .stopped(gone.why)
         } catch is CancellationError {
-            return
+            return .cancelled
         } catch {
+            if Task.isCancelled { return .cancelled }
             Self.say("Photo store: waiting for the server (\(error.localizedDescription))")
+            return .waiting(error.localizedDescription)
         }
     }
 
@@ -277,10 +305,16 @@ final class ThumbStore {
     }
 
     private func prune(person: Int, wanted: Wanted) throws -> Int64 {
-        let prefix = root.appendingPathComponent("p\(person)", isDirectory: true).path + "/"
+        // The walk may hand back the folder by its real path (/private/var
+        // for /var on macOS, or wherever a linked home folder really is):
+        // a path that did not match kept every out-of-date picture for ever.
+        let folder = root.appendingPathComponent("p\(person)", isDirectory: true)
+        // (resolvingSymlinksInPath drops a leading /private, so it is added back.)
+        let real = folder.resolvingSymlinksInPath().path
+        let prefixes = Set([folder.path, real, "/private" + real]).map { $0 + "/" }
         do {
             return try Self.budget.reconcile(limit: Self.limit) { file in
-                guard file.path.hasPrefix(prefix) else { return true }
+                guard prefixes.contains(where: { file.path.hasPrefix($0) }) else { return true }
                 let parts = file.lastPathComponent.split(separator: "-", maxSplits: 1)
                 guard parts.count == 2, let id = Int(parts[0]), let version = wanted.versions[id] else {
                     return false

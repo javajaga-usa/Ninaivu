@@ -66,6 +66,8 @@ on:
       - "tools/check_bring_across.py"
       - "tools/check_portable.py"
       - "tools/check_deb.py"
+      - "tools/check_upgrade_deb.py"
+      - "tools/check_upgrade_source.py"
       - "ninaivu/mugil/**"
       - "ninaivu/api/mugil_api.py"
       - "ninaivu/media/components.py"
@@ -371,6 +373,8 @@ jobs:
         run: bash installers/macos/build.sh
       # The family app in a Mac window with its own photo store
       # (docs/mac-viewer.md): its own small zip beside the server's.
+      - name: Check Ninaivu Viewer's photo store on this Mac
+        run: bash installers/macos/viewer/test.sh
       - name: Build Ninaivu Viewer
         run: bash installers/macos/viewer/build.sh
       - name: Use the zip as a household would
@@ -477,6 +481,37 @@ jobs:
           done
           (cd "$older" && grep -F "  $asset" SHA256SUMS.txt | sha256sum -c -)
           python tools/check_bring_across.py "$older/$asset" installers/linux/build/Ninaivu-*-linux-x64-portable.tar.gz --work "$RUNNER_TEMP/bring-across"
+      # The same for the Debian package (6.0): the latest release's .deb
+      # installed, its library indexed and a bundle saved, this .deb installed
+      # over it, the bundle restored, and the old package put back and its
+      # bundle restored (tools/check_upgrade_deb.py).
+      - name: Update the Debian package from the latest release, recover and roll back
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASES_REPO: ${{ vars.RELEASES_REPO || 'javajaga-usa/Ninaivu-releases' }}
+        run: |
+          set -euo pipefail
+          repo=$RELEASES_REPO
+          tag=$(gh release view --repo "$repo" --json tagName -q .tagName 2>/dev/null || true)
+          if [ -z "$tag" ]; then
+            repo=$GITHUB_REPOSITORY
+            tag=$(gh release view --repo "$repo" --json tagName -q .tagName)
+          fi
+          asset="Ninaivu-${tag#v}-linux-x64.deb"
+          if ! gh release view "$tag" --repo "$repo" --json assets -q '.assets[].name' | grep -Fxq "$asset"; then
+            echo "::warning::$tag has no $asset: the Debian package update is not checked"
+            exit 0
+          fi
+          older="$RUNNER_TEMP/older-deb"
+          mkdir -p "$older"
+          for attempt in 1 2 3 4 5; do
+            gh release download "$tag" --repo "$repo" --dir "$older" --clobber \
+               --pattern "$asset" --pattern SHA256SUMS.txt && break
+            [ "$attempt" = 5 ] && exit 1
+            sleep 5
+          done
+          (cd "$older" && grep -F "  $asset" SHA256SUMS.txt | sha256sum -c -)
+          sudo "$(command -v python)" tools/check_upgrade_deb.py "$older/$asset" installers/linux/build/Ninaivu-*-linux-x64.deb --work "$RUNNER_TEMP/upgrade-deb"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux

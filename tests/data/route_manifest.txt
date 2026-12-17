@@ -381,6 +381,8 @@ admin | GET                  | /api/devices | admin | reads | - | api_admin.devi
 admin | GET                  | /api/devices/browse | admin | reads | - | api_admin.devices_browse | -
 admin | GET                  | /api/discover | guest | reads | - | api.discover | -
 home  | GET                  | /api/discover | guest | reads | - | api.discover | -
+admin | GET                  | /api/discover/spread | guest | reads | - | api.discover_spread | -
+home  | GET                  | /api/discover/spread | guest | reads | - | api.discover_spread | -
 admin | GET                  | /api/download/<int:asset_id> | family | reads | - | api.download | -
 home  | GET                  | /api/download/<int:asset_id> | family | reads | - | api.download | -
 admin | GET                  | /api/download/zip | family | reads | - | api.download_zip | -

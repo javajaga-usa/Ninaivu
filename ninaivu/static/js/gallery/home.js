@@ -138,17 +138,24 @@ function discover() {
   }).catch(() => { /* Discovery is extra: Home stands without it. */ });
 }
 
-// The tuple is the same compact record the virtual grid consumes (layout.js).
-export function highlights(segments) {
-  const shots = [];
-  for (const segment of segments) {
-    for (const [id, aspect, kind, flags, , v, swatch] of segment.items) {
-      if (kind !== 0 || !(flags & 2) || (flags & (4 | 128))) continue;
-      shots.push({ id, aspect, v, swatch, day: segment.key });
-      if (shots.length === 48) return shots;
+/** Home's covers and recent row: photographs with a thumbnail, nothing
+ *  explicit or hidden, 48 at most. A view with no photographs at all (a
+ *  profile that only sees videos) takes its videos' thumbnails instead, so
+ *  Home is not left blank. The tuple is the same compact record the virtual
+ *  grid consumes (layout.js). */
+export function highlights(segments, limit = 48) {
+  for (const wanted of [0, 1]) {
+    const shots = [];
+    for (const segment of segments) {
+      for (const [id, aspect, kind, flags, , v, swatch] of segment.items) {
+        if (kind !== wanted || !(flags & 2) || (flags & (4 | 128))) continue;
+        shots.push({ id, aspect, v, swatch, day: segment.key });
+        if (shots.length === limit) return shots;
+      }
     }
+    if (shots.length) return shots;
   }
-  return shots;
+  return [];
 }
 
 function feature(shots, ids) {
@@ -223,10 +230,17 @@ export const familyHome = {
     $('#home-start').parentElement.hidden = !state.user?.id;
     $('#home-start').checked = this.preferred();
   },
-  older(segments) {
-    if (panel().hidden || !recent.length) return;
+  /** Ask for the date-diverse sample (api/api_discover.py, _spread) and
+   *  weave it into the covers. *signal* is the gallery query's own, so a
+   *  newer query, a sign-out or a library going away calls it off. */
+  widen(signal) {
+    homeApi.getDiscoverSpread({ signal }).then((spread) => {
+      if (!signal.aborted) this.older(spread?.items || []);
+    }).catch(() => { /* Keep the first page if offline. */ });
+  },
+  older(past) {
+    if (panel().hidden || !recent.length || !past.length) return;
     const byId = new Map();
-    const past = highlights(segments);
     recent.forEach((shot, index) => {
       byId.set(shot.id, shot);
       if (past[index]) byId.set(past[index].id, past[index]);

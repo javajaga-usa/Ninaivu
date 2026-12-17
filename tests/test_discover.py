@@ -202,3 +202,55 @@ def test_saving_an_edit_records_its_original(as_admin, dressed):
     assert response.status_code == 201, response.get_json()
     copy = response.get_json()["id"]
     assert as_admin.get(f"/api/asset/{copy}/edits").get_json()["source"] == original
+
+
+# --- Home's date-diverse sample (plan NIN-009) --------------------------------
+
+def _spread(client):
+    response = client.get("/api/discover/spread")
+    assert response.status_code == 200
+    return response.get_json()["items"]
+
+
+def test_the_sample_reaches_across_years_past_a_large_recent_import(app, as_family, people):
+    """Thousands of photographs from one afternoon do not crowd the older
+    years out: the newest page is all that afternoon, the sample is not."""
+    conn = people["conn"]
+    root, folder = conn.execute("SELECT root, folder FROM assets LIMIT 1").fetchone()
+    old = [int(r[0]) for r in conn.execute(
+        "SELECT id FROM assets WHERE kind='picture' AND trashed=0 ORDER BY id")]
+    for n, asset_id in enumerate(old):
+        conn.execute("UPDATE assets SET date_key=?, captured_at=?, visibility=1, thumb='t' "
+                     "WHERE id=?", (f"{2001 + n}-06-15", 1e9 + n * 3e7, asset_id))
+    today = date.today().isoformat()
+    now = time.time()
+    conn.executemany(
+        "INSERT INTO assets(root, rel_path, folder, filename, ext, kind, size, mtime, captured_at, "
+        "date_key, width, height, thumb, visibility, indexed_at, added_at) "
+        "VALUES (?, ?, ?, ?, '.jpg', 'picture', 10, ?, ?, ?, 4000, 3000, 't', 1, ?, ?)",
+        [(root, f"recent/{i}.jpg", folder, f"{i}.jpg", now, now - i, today, now, now)
+         for i in range(3000)])
+    conn.commit()
+    newest = as_family.get("/api/segments?limit=60").get_json()
+    assert {s["key"] for s in newest["segments"]} == {today}
+    items = _spread(as_family)
+    years = {item["day"][:4] for item in items}
+    assert len(items) <= 24
+    assert years >= {str(2001 + n) for n in range(len(old))}, years
+    assert {"id", "aspect", "v", "swatch", "day"} <= set(items[0])
+    assert [i["day"] for i in items] == sorted((i["day"] for i in items), reverse=True)
+
+
+def test_the_sample_leaves_out_what_the_viewer_may_not_open(as_family, as_admin, as_guest, dressed):
+    hidden = dressed["hidden"]
+    assert hidden not in {i["id"] for i in _spread(as_family)}
+    # Hidden is not a cover even for an admin, as on Home's first page.
+    assert hidden not in {i["id"] for i in _spread(as_admin)}
+    assert _spread(as_guest) == [], "nothing in the fixture is public"
+
+
+def test_a_profile_with_only_videos_or_nothing_gets_an_empty_sample(as_family, people):
+    conn = people["conn"]
+    conn.execute("UPDATE assets SET visibility=2 WHERE kind='picture'")
+    conn.commit()
+    assert _spread(as_family) == []
