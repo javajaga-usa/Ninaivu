@@ -15,6 +15,7 @@ import os
 import shutil
 import stat
 import sys
+import time
 from pathlib import Path
 
 __all__ = ["CHUNK", "LOCK_FLAGS", "copystat_unlocked", "create_new", "file_flags", "real_path",
@@ -321,7 +322,16 @@ def atomic_write(path: Path | str, data: str | bytes, *, encoding: str = "utf-8"
             handle.write(body)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        # A Windows reader or virus scanner can briefly deny replacement.
+        # Keep the synced file intact and retry only the rename.
+        for delay in (0.01, 0.03, 0.09, 0.27, 0):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError as exc:
+                if not delay or getattr(exc, "winerror", None) not in (5, 32):
+                    raise
+                time.sleep(delay)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise

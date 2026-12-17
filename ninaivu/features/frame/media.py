@@ -100,7 +100,7 @@ def _on_this_day_ids(conn: sqlite3.Connection, roots: Sequence[str], today: date
         "AND a.trashed = 0 AND a.nsfw = 0 AND a.thumb IS NOT NULL AND a.thumb <> '' "
         f"AND {db._ON_DAY_SQL} AND {db._YEAR_SQL} < ? "        # noqa: SLF001
         "ORDER BY RANDOM() LIMIT ?",
-        (*roots_params, f"%-{target}", target, str(today.year), int(limit))).fetchall()
+        (*roots_params, f"-{target}", target, str(today.year), int(limit))).fetchall()
     return [int(r[0]) for r in rows]
 
 

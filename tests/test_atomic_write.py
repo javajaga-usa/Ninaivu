@@ -39,3 +39,33 @@ def test_the_file_and_its_folder_are_synced(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "fsync", lambda fd: (synced.append(fd), real(fd)))
     files.atomic_write(tmp_path / "x.json", "{}")
     assert len(synced) == (1 if os.name == "nt" else 2)
+
+
+@pytest.mark.parametrize("failures, attempts", [(1, 2), (10, 5)])
+def test_windows_replace_retries_are_bounded(tmp_path, monkeypatch, failures, attempts):
+    target = tmp_path / "censuses.json"
+    target.write_bytes(b"old")
+    replace = os.replace
+    calls = []
+
+    def locked(src, dst):
+        calls.append(src)
+        assert dst.read_bytes() == b"old"
+        assert src.read_bytes() == b"new"
+        if len(calls) <= failures:
+            error = PermissionError("in use")
+            error.winerror = 5
+            raise error
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", locked)
+    monkeypatch.setattr(files.time, "sleep", lambda _: None)
+    if failures >= attempts:
+        with pytest.raises(PermissionError):
+            files.atomic_write(target, b"new")
+        assert target.read_bytes() == b"old"
+    else:
+        files.atomic_write(target, b"new")
+        assert target.read_bytes() == b"new"
+    assert len(calls) == attempts
+    assert list(tmp_path.iterdir()) == [target]

@@ -198,12 +198,17 @@ def _write_marks(conn: sqlite3.Connection) -> tuple[list[tuple], int]:
     return changed, sum(1 for _, _, count in wanted.values() if count)
 
 
+# Keep small bursts grouped on the first visit. Beyond this many candidates
+# the first build can write thousands of rows before returning a single tile.
+_INLINE_CANDIDATES = 512
+
+
 def refresh(conn: sqlite3.Connection, *, force: bool = False,
             background: bool = False) -> bool:
     """Build the marks again if the library changed since. True if it ran.
 
-    *background*: a gallery asking. Once the marks have been built at all,
-    a rebuild is started on a thread of its own and the page is answered
+    *background*: a gallery asking. For large first builds and all later
+    rebuilds, work is started on a thread of its own and the page is answered
     with the marks as they are (the triggers have already loosened any stack
     a change touched, so nothing is left out of sight under a photograph the
     viewer can no longer see). Built on the request, every first visit after
@@ -216,9 +221,14 @@ def refresh(conn: sqlite3.Connection, *, force: bool = False,
     built = db.get_meta(conn, BUILT_KEY)
     if not force and generation is not None and built == str(generation):
         return False
-    if background and built and not force:
-        _rebuild_soon(conn)
-        return False
+    if background and not force:
+        # Bounded probe of idx_assets_dupgroup. An in-memory index cannot
+        # be opened by the worker, so keep its initial build synchronous.
+        if built or (os.path.isabs(_database_name(conn)) and conn.execute(
+                "SELECT 1 FROM assets WHERE dup_group IS NOT NULL LIMIT 1 OFFSET ?",
+                (_INLINE_CANDIDATES,)).fetchone()):
+            _rebuild_soon(conn)
+            return False
     where = _database_name(conn)
     with _lock:
         now = time.monotonic()
