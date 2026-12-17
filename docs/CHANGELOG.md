@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 6.0.0 — 17 December 2026
+
+One release for everything planned from 5.4.1 to 6.0: the stability fixes, Family Home, backup health, large-library speed, discovery and the 6.0 maintainability work. The 5.4.1 and 5.5.0 release candidates below were never published on their own; they ship here.
 
 - **Closing the plan's last gaps before the release (NIN-008 to NIN-011, 6.0's Debian check).**
   - **Home never shows a late answer.** When the library goes away while the gallery or Home is open (an admin removed it), the family app now calls off what it was still asking for, clears Home and says there is no library; before, Home's covers stayed up until the next reload. A person signed out while Home was loading is left with nothing of it. `tests/family_home_late_ui.mjs` holds Home's answers back, takes the library away or signs the person out, then lets the answers land.
@@ -36,13 +38,13 @@
 - **The week's health digest has a sixth part, Copies**: photographs kept nowhere but the library or below the policy, stalled copies and copies that could not be reached.
 - **The backup drill keeps the checksum each restored file came to**, and refuses to run if its temporary folder would be inside a library or copy folder.
 
-## 5.5.0 — Release candidate
+### Family Home (planned as 5.5.0)
 
 - **Home** offers a rotating selection of visible photographs, recent additions, On This Day and albums. Open it from the sidebar or the phone dock. Memories remains the default until a profile chooses Home on this device.
 - Return to a gallery or album with **Continue browsing**, pin favourite albums locally, and jump to search from the phone dock. The viewer adapts its background to the current photo. Reduced motion keeps the controls visible.
 - Includes the 5.4.1 stability changes below.
 
-## 5.4.1 — Release candidate
+### Stability (planned as 5.4.1)
 
 - Folder selection rejects embedded NUL characters consistently during library setup, archive adoption and offsite restore. The second-copy status distinguishes a missing folder on a connected drive from a disconnected drive.
 - **Check the copy** begins at the first recorded file. Scheduled checks resume interrupted work, even after a disconnect before the first checkpoint. Empty checks preserve the previous result. An unexpected copy ID stops the operation. Restore reports interruptions and counts when the share disappears.
