@@ -364,7 +364,8 @@ def test_a_link_on_another_site_cannot_start_an_encode(clip):
     for url in (f"/api/stream/{clip['id']}", f"/api/proxy/{clip['id']}"):
         answer = clip["client"].get(url, headers={"Sec-Fetch-Site": "cross-site"})
         assert answer.status_code == 403, url
-        assert answer.get_json() == {"error": "Cross-origin request refused.", "status": 403}
+        assert answer.get_json() == {"error": "Cross-origin request refused.", "status": 403,
+                                     "reason": "forbidden"}
     assert clip["store"].started == [] and clip["played"] == []
 
 
