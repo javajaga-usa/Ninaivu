@@ -30,6 +30,7 @@ import threading
 import time
 from typing import Any, Callable
 
+from .. import lifecycle
 from ..storage import db
 from ..words import said
 
@@ -41,6 +42,12 @@ KEEP = 20.0
 
 RUNNING, WAITING, COMPLETE, OFF, UNAVAILABLE = (
     "running", "waiting", "complete", "off", "unavailable")
+
+#: Each row's state in the words every kind of background work shares
+#: (ninaivu/lifecycle.py): waiting is queued, unavailable is paused until its
+#: model or reader is here, and a job switched off has no state at all.
+LIFECYCLE = {RUNNING: lifecycle.RUNNING, WAITING: lifecycle.QUEUED,
+             COMPLETE: lifecycle.COMPLETED, UNAVAILABLE: lifecycle.PAUSED, OFF: None}
 
 #: The scan phase (scanner progress ``status``) that is each scan job at work.
 _SCAN_PHASE = {"tags": "tagging", "places": "naming", "text": "reading",
@@ -54,7 +61,8 @@ def _row(id_: str, title: str, state: str, *, left: int | None = None,
          total: int | None = None, failed: int = 0, why: str = "",
          finished_at: float = 0.0, page: str = "") -> dict[str, Any]:
     done = None if total is None or left is None else max(0, total - left)
-    return {"id": id_, "title": title, "state": state, "left": left, "done": done,
+    return {"id": id_, "title": title, "state": state, "lifecycle": LIFECYCLE[state],
+            "left": left, "done": done,
             "total": total, "failed": int(failed), "why": why,
             "finished_at": float(finished_at or 0.0) or None, "page": page}
 

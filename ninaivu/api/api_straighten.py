@@ -14,7 +14,7 @@ from ..server import auth
 from ..media import media, straighten
 from ..storage import resume
 from ..server.auth import current_user, require_admin
-from ._body import json_object
+from ._body import folder_text, json_object
 
 # The blueprints and the shared helpers stay in api.py: these routes
 # are registered on the same two blueprints they always were, so every
@@ -283,10 +283,10 @@ def devices_browse():
     """List one folder on a device, so the picker can walk into it."""
     from ..utils import devices                                   # noqa: PLC0415
 
+    raw = folder_text(request.args.get("path", ""))
     reason = devices.unavailable_reason()
     if reason:
         return jsonify({"error": reason}), 501
-    raw = request.args.get("path", "").strip()
     try:
         entries = devices.list_folder(raw)
     except FileNotFoundError as exc:

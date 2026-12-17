@@ -31,6 +31,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .. import lifecycle
 from . import course_material, dates, entertainment, readahead, status_kit
 from . import database as db
 from .safety import (IS_WINDOWS, ARCHIVE_MARKER, MEDIA_KINDS, UNDATED_FOLDER,
@@ -281,7 +282,7 @@ WALK_RESETS_TOLERATED = 3
 
 #: The pause before files that failed for a passing reason are tried again,
 #: at the end of the same run.
-RETRY_PAUSE_SECONDS = 30
+RETRY_PAUSE_SECONDS = int(lifecycle.RULES["import_file"].retry_after)
 
 
 class ArchiveNeedsSpace(RuntimeError):

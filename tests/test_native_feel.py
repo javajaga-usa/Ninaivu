@@ -10,9 +10,11 @@ photograph then took.
 import re
 from pathlib import Path
 
+from js_sources import grid_base
+
 ROOT = Path(__file__).resolve().parents[1]
 # The tiles live in grid-base.js; grid.js layers the fetching ahead on top.
-GRID = (ROOT / "ninaivu/static/js/grid-base.js").read_text(encoding="utf-8")
+GRID = grid_base()
 APP = (ROOT / "ninaivu/static/js/app.js").read_text(encoding="utf-8")
 VIEWER = (ROOT / "ninaivu/static/js/viewer.js").read_text(encoding="utf-8")
 CSS = (ROOT / "ninaivu/static/css/style.css").read_text(encoding="utf-8")

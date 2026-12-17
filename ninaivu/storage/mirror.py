@@ -85,6 +85,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import lifecycle
 from ..utils.files import (CHUNK, create_new, drop_from_cache, keep_out_of_cache,
                            move_no_replace, publish_no_replace, stays_inside)
 from ..utils.files import sha256_file as _sha256_file
@@ -126,7 +127,7 @@ LOOK_EVERY = 10 * 60.0
 
 #: After a run that did not finish (the disk unplugged, stopped, full), how
 #: long before another is tried by itself: soon, not a whole day later.
-RETRY_AFTER = 60 * 60.0
+RETRY_AFTER = lifecycle.RULES["second_copy"].retry_after
 
 #: Files checked between saving where a check of the copy has got to.
 VERIFY_SAVE_EVERY = 100
@@ -677,6 +678,9 @@ class Mirror:
             "away": str(away or ""),
             # The same, for the page to say in its own language.
             "away_said": away.as_json() if away else None,
+            # And why, as a code that is the same on every platform:
+            # folder_missing, drive_disconnected or share_disconnected.
+            "away_reason": getattr(away, "reason", None) if away else None,
             "short_of_room": free is not None and owed_bytes + RESERVE > free,
             "same_disk_as": mirror_place._same_disk(folder, roots) if there else "",  # noqa: SLF001
             # On a share, the copy's record but not its marker: see _know_the_disk.

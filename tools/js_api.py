@@ -12,6 +12,16 @@ Two exports, one per face: ``home`` holds the family app's routes and
     POST /api/assets/<int:asset_id>/rotate
                                         ->  home.postAssetsByAssetIdRotate(assetId, options)
 
+They are also grouped by area, the first part of the route after ``/api/``
+(after ``/api/admin/`` for the console's), so a page can be handed only the
+part it works with and a reader can see what each area offers::
+
+    areas.home.albums.getAlbums(options)
+    areas.admin.backupHealth.getAdminBackupHealth(options)
+
+Within a face the functions are written area by area, and ``areas`` is made
+from slices of that order, so grouping costs a line, not a second copy.
+
 ``options`` is ``{ query, body, signal }``. The family app's functions go
 through the same fetch layer as the rest of the family app (http.js: one
 question per URL at a time, the sign-in screen on a lost session); the
@@ -83,14 +93,25 @@ def function(method: str, rule: str) -> tuple[str, str]:
     return name, f"  {name}: ({args}) => send('{method}', {quoted}, options),"
 
 
+def area(face: str, rule: str) -> str:
+    """The area a route belongs to: the first part of its path after
+    ``/api/`` (``/api/admin/`` for the console's admin routes), in camelCase."""
+    parts = [p for p in rule.removeprefix("/api/").split("/") if p and not _PARAM.match(p)]
+    if face == "admin" and len(parts) > 1 and parts[0] == "admin":
+        parts = parts[1:]
+    return _camel(_words(parts[0])) if parts else "root"
+
+
 def render(routes: list[tuple[str, str, str]]) -> str:
     faces: dict[str, dict[str, str]] = {"home": {}, "admin": {}}
+    where: dict[str, dict[str, str]] = {"home": {}, "admin": {}}
     for face, method, rule in routes:
         name, line = function(method, rule)
         made = faces.setdefault(face, {})
         if name in made and made[name] != line:
             raise ValueError(f"two {face} routes would both be called {name}")
         made[name] = line
+        where.setdefault(face, {}).setdefault(name, area(face, rule))
     out = [
         "/**",
         " * One function per API route, made from the route manifest.",
@@ -124,8 +145,35 @@ def render(routes: list[tuple[str, str, str]]) -> str:
         out += [f"/** {words[face]} */", "export const " + face + " = (() => {",
                 "  const send = " + senders[face].replace("\n", "\n  ") + ";",
                 "  return {"]
-        out += ["  " + faces[face][name] for name in sorted(faces[face])]
+        order = sorted(faces[face], key=lambda n: (where[face][n], n))
+        out += ["  " + faces[face][name] for name in order]
         out += ["  };", "})();", ""]
+    sizes: dict[str, str] = {}
+    for face in ("home", "admin"):
+        counts: dict[str, int] = {}
+        for name in faces[face]:
+            counts[where[face][name]] = counts.get(where[face][name], 0) + 1
+        sizes[face] = ",".join(f"{a}:{counts[a]}" for a in sorted(counts))
+    out += [
+        "/** The same functions by area (see tools/js_api.py): each face's functions",
+        " *  are written area by area, and `sizes` says how many each area has. */",
+        "const grouped = (face, sizes) => {",
+        "  const all = Object.entries(face);",
+        "  let at = 0;",
+        "  return Object.fromEntries(sizes.split(',').map((pair) => {",
+        "    const [name, count] = pair.split(':');",
+        "    const part = Object.fromEntries(all.slice(at, at + Number(count)));",
+        "    at += Number(count);",
+        "    return [name, part];",
+        "  }));",
+        "};",
+        "",
+        "export const areas = {",
+        f"  home: grouped(home, '{sizes['home']}'),",
+        f"  admin: grouped(admin, '{sizes['admin']}'),",
+        "};",
+        "",
+    ]
     return "\n".join(out)
 
 

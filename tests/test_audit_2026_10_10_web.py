@@ -28,7 +28,7 @@ from conftest import ADMIN, FAMILY, login
 
 ROOT = Path(__file__).resolve().parents[1]
 
-REFUSED = {"error": "Cross-origin request refused.", "status": 403}
+REFUSED = {"error": "Cross-origin request refused.", "status": 403, "reason": "forbidden"}
 WEBM = b"\x1a\x45\xdf\xa3" + b"\x00" * 400
 
 

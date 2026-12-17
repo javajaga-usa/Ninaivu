@@ -8,12 +8,11 @@ hovering the date rail fetched 455 around that place, where it fetched none."""
 import re
 from pathlib import Path
 
-from js_sources import family_app
+from js_sources import family_app, grid_base
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = (ROOT / "ninaivu/static/js/grid-base.js").read_text(encoding="utf-8")
+BASE = grid_base()
 GRID = (ROOT / "ninaivu/static/js/grid.js").read_text(encoding="utf-8")
-APP = (ROOT / "ninaivu/static/js/app.js").read_text(encoding="utf-8")
 
 
 def test_three_hundred_each_way():
@@ -43,7 +42,8 @@ def test_a_wobble_does_not_throw_away_what_is_on_its_way():
 
 def test_the_pointer_gets_its_place_ready():
     assert "prefetchAround(y) {" in GRID
-    rail = APP[APP.index("function wireScrubber()"):]
-    assert "grid.prefetchAround(max * ratio)" in rail
+    rail = family_app()
+    rail = rail[rail.index("function wireScrubber()"):]
+    assert "ctx.grid().prefetchAround(max * ratio)" in rail
     assert "event.pointerType !== 'mouse'" in rail
     assert "button.onpointerenter = () => grid.prefetchAround(" in family_app()

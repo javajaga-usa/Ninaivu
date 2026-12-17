@@ -34,7 +34,7 @@ def test_console_shows_its_offline_card_and_reloads_when_back():
 
 
 def test_family_app_shows_only_the_offline_message():
-    app = _read("js/app.js")
+    app = _read("js/gallery/connection.js")
     assert "document.body.classList.add('is-offline')" in app
     assert "document.body.classList.remove('is-offline')" in app
     css = _read("css/style.css")

@@ -1668,6 +1668,16 @@ def _base_app(services: Services, face: str, template: str) -> Flask:
                 "host_os": "win32" if sys.platform.startswith("win") else sys.platform}
 
     @app.after_request
+    def _every_refusal_has_a_reason(response):  # noqa: ANN001
+        # A route that built its own error body ({"error": ...}, 409) is
+        # given the general reason for its status, so every refusal under
+        # /api/ carries a stable code (problems.py), whoever wrote it.
+        if response.status_code >= 400 and request.path.startswith("/api/"):
+            from . import problems                                  # noqa: PLC0415
+            return problems.stamp(response)
+        return response
+
+    @app.after_request
     def _ranges_sent_by_the_server(response):  # noqa: ANN001
         # A part of a file (a video being played: every request has a Range)
         # came back wrapped by Werkzeug to cut it to the range, which waitress

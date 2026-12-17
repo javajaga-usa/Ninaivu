@@ -40,7 +40,7 @@ from ..cloud import service as cloud_service
 from ..server.auth import current_user, require_admin
 from ..cloud import approvals, drive, keyring, limits
 from ..cloud.rules import KINDS, Rules, clean_folders, clean_words
-from ._body import json_body, json_object, validate_folder_text
+from ._body import folder_text, json_body, json_object
 
 log = logging.getLogger(__name__)
 
@@ -476,7 +476,7 @@ def restore_start():
     if isinstance(scope, str):
         return jsonify({"error": scope, "status": 400}), 400
 
-    destination = str(data.get("destination") or "").strip()
+    destination = folder_text(data.get("destination"))
     if destination:
         target = Path(destination).expanduser()
         if not target.is_absolute():
@@ -831,6 +831,7 @@ def mirror_settings():
     enabled = bool(data.get("enabled", cfg.mirror_enabled))
     if "folder" in data and not isinstance(data["folder"], str):
         return jsonify({"error": "folder is a path", "status": 400}), 400
+    folder = folder_text(folder)
     if folder != (cfg.mirror_dir or "") or (enabled and not cfg.mirror_enabled):
         # Checked when it is chosen and when it is switched on. A disk that is
         # merely unplugged later is not a wrong setting; it is a disk that is away.
@@ -907,9 +908,7 @@ def mirror_folder():
     chosen: there, writable, free and needed room, network share, same disk
     as the library, already holding a copy (storage/mirror_place.py)."""
     raw = request.args.get("path")
-    folder = (raw if raw is not None else _cfg().mirror_dir or "").strip()
-    if "\x00" in folder:
-        return jsonify({"error": "That is not a folder on this computer.", "status": 400}), 400
+    folder = folder_text(raw if raw is not None else _cfg().mirror_dir or "")
     return jsonify(_mirror().describe(folder))
 
 
@@ -938,7 +937,7 @@ def mirror_browse():
         return jsonify({"error": "Switch the second copy on first.", "status": 409}), 409
     away = mirror_place.away(str(mirror.folder), *mirror.place())
     if away:
-        return jsonify({"status": 404, **body_for(away)}), 404
+        return jsonify({"status": 404, "reason": away.reason, **body_for(away)}), 404
     # Fixed words for each refusal: an exception's own text is not sent.
     try:
         return jsonify(mirror_place.listing(mirror, mirror._db(),           # noqa: SLF001
@@ -1012,7 +1011,7 @@ def mirror_delete():
         }), 401
     away = mirror_place.away(str(mirror.folder), *mirror.place())
     if away:
-        return jsonify({"status": 409, **body_for(away)}), 409
+        return jsonify({"status": 409, "reason": away.reason, **body_for(away)}), 409
     try:
         result = mirror_place.delete(mirror, mirror._db(), paths)      # noqa: SLF001
     except (LookupError, FileNotFoundError):
@@ -1043,7 +1042,7 @@ def mirror_file():
         return jsonify({"error": "That is not a file on the second copy.", "status": 400}), 400
     reason = mirror_place.away(str(target), *mirror.place())
     if reason:
-        return jsonify({"status": 404, **body_for(reason)}), 404
+        return jsonify({"status": 404, "reason": reason.reason, **body_for(reason)}), 404
     path = target.joinpath(*parts)
     if not stays_inside(target, path) or path.is_symlink() or not path.is_file():
         return jsonify({"error": "That file is not on the second copy.", "status": 404}), 404
@@ -1376,7 +1375,7 @@ def offsite_restore():
     folder = data.get("folder", "") if isinstance(data, dict) else ""
     if not isinstance(folder, str) or not folder.strip():
         return jsonify({"error": "Choose a folder to put the files in.", "status": 400}), 400
-    validate_folder_text(folder)
+    folder = folder_text(folder)
     cfg = _cfg()
     chosen = Path(folder).expanduser().resolve()
     for root in cfg.library_roots:

@@ -8,7 +8,7 @@ import * as i18n from './i18n.js';
 import { Grid, mergeSegments } from './grid.js';
 import { familyHome, wireFamilyHome } from './gallery/home.js';
 import { Viewer } from './viewer.js';
-import { MODES, scrubberTicks, sectionAt } from './layout.js';
+import { MODES } from './layout.js';
 import {
   accountsApi, avatarNode, Gate, ProfileSheet,
 } from './accounts.js';
@@ -24,8 +24,8 @@ import { claimBanner } from './handover.js';
 import { weekCard } from './health-week.js';
 import { VideoMoments } from './video-moments.js';
 import { loadEventAlbums } from './event-albums.js';
-import { checkShell, warmShell } from './shell-cache.js';
-import { closeSavedAlbums, keepAlbum, offerSavedAlbums, tellViewer } from './offline-albums.js';
+import { checkShell } from './shell-cache.js';
+import { keepAlbum, tellViewer } from './offline-albums.js';
 import { state, store } from './store.js';
 import { $, closeMenus, humanBytes, toast, wireMenu } from './ui.js';
 import { activeDialog, installDialogLayer, registerDialog } from './dialogs.js';
@@ -36,6 +36,14 @@ import {
 } from './gallery/sidebar.js';
 import { connectSelection, deleteSelected, wireSelection } from './gallery/selection.js';
 import { connectSearch, showVoiceSearch, stopSearch, wireSearch } from './gallery/search.js';
+import { bootDone, bootStep, offerInstall, onTailnet } from './gallery/startup.js';
+import {
+  buildScrubber, connectScrubber, labelScrubber, positionScrubber, scrubbing, wireScrubber,
+} from './gallery/scrubber.js';
+import {
+  checkConnection, connectConnection, isNetworkFailure, isServerOffline, setServerOffline,
+  setupNetworkStatusListeners,
+} from './gallery/connection.js';
 
 /* The family's moments and the things it makes (the frame, time capsules,
  * books, films, Our year, Then and now, a life story, festivals, young faces,
@@ -92,6 +100,21 @@ const frameAsked = () => location.hash === '#frame';
 /* The search box (gallery/search.js) asks the gallery to load again. */
 connectSearch({ reload: (options) => reload(options) });
 
+/* Losing the server and finding it again (gallery/connection.js). */
+connectConnection({
+  grid: () => grid,
+  started: () => hasStarted,
+  finishStartup: (auth) => finishStartup(auth),
+  applyHomeName: (auth) => applyHomeName(auth),
+  refreshStatus: () => refreshStatus(),
+  reload: () => reload(),
+  refreshFacets: () => refreshFacets(),
+  loadMemories: () => loadMemories(),
+});
+
+/* The timeline rail (gallery/scrubber.js). */
+connectScrubber({ grid: () => grid });
+
 /* The selection bar (gallery/selection.js) too. */
 connectSelection({
   grid: () => grid,
@@ -139,9 +162,6 @@ let paging = { next: null, filters: null, signal: null, loading: false };
 const GALLERY_PAGE = 25000;
 /** The most one request may ask for (the server's own cap). */
 const GALLERY_MAX_PAGE = 200000;
-let reconnectTimer = null;
-let isCheckingConnection = false;
-let serverIsOffline = false;
 let hasStarted = false;
 
 /* ========================================================================
@@ -344,33 +364,6 @@ i18n.onChange(() => {
   if (frameName) frameName.textContent = own;
 });
 
-/* Install the offline shell.
- *
- * It caches the app itself and the thumbnails this viewer has already been
- * served — nothing else. Originals, listings and anything from the console go
- * to the network every time, because those differ per person and a shared
- * tablet must not hand the next person the last one's gallery.
- *
- * Failure here is silent on purpose: an unsupported browser, a private
- * window, or a page served over plain HTTP on a non-localhost address all
- * refuse registration, and none of them is a reason to bother anybody.
- */
-function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('/sw.js').catch(dropStaleWorkers);
-}
-
-/* The browser would not fetch the worker. Most often that is a certificate it
-   does not trust: a new computer, or a fresh portable copy with its own. A
-   worker left from before then answers the home page with "Ninaivu is
-   Offline" while the server is up, because it cannot reach the server either,
-   so it is let go; a later visit that can fetch the worker registers it again. */
-function dropStaleWorkers() {
-  navigator.serviceWorker.getRegistrations()
-    .then((all) => all.forEach((registration) => registration.unregister()))
-    .catch(() => {});
-}
-
 /* Signing out wipes what was cached, so the next person to pick up the tablet
    starts clean rather than seeing a stranger's thumbnails. */
 function forgetCachedShell() {
@@ -383,11 +376,6 @@ function forgetCachedShell() {
   try {
     navigator.serviceWorker?.controller?.postMessage('ninaivu:forget');
   } catch { /* no worker, nothing to forget */ }
-}
-
-/** Opened on the tailnet address (Tailscale), away from home. */
-function onTailnet() {
-  return location.hostname.endsWith('.ts.net');
 }
 
 /* The search box's hint, the longest that fits. A phone showed "Descri", and
@@ -433,82 +421,10 @@ function watchSearchHint() {
   });
 }
 
-/* Android's browsers offer to install the app themselves, through this event;
-   iOS never does, so it is told how (below). */
-function setupAndroidInstallPrompt() {
-  window.addEventListener('beforeinstallprompt', (event) => {
-    event.preventDefault();
-    let dismissed = false;
-    try { dismissed = Boolean(localStorage.getItem('ninaivu:install-dismissed')); } catch { /* private window */ }
-    const banner = document.getElementById('ios-install-banner');
-    const install = document.getElementById('install-btn');
-    if (dismissed || !banner || !install) return;
-    const title = document.getElementById('ios-install-title');
-    const desc = document.getElementById('ios-install-desc');
-    if (title) title.textContent = i18n.t('Install Ninaivu');
-    if (desc) desc.textContent = i18n.t('Open it from your home screen, like an app.');
-    install.hidden = false;
-    install.onclick = async () => {
-      banner.hidden = true;
-      event.prompt();
-      await event.userChoice.catch(() => null);
-    };
-    document.getElementById('ios-install-close')?.addEventListener('click', () => {
-      banner.hidden = true;
-      try { localStorage.setItem('ninaivu:install-dismissed', '1'); } catch { /* private window */ }
-    });
-    banner.hidden = false;
-  });
-}
-
-function setupIOSInstallPrompt() {
-  // A desktop-class iPad says "MacIntel" and has a touchscreen. So does an
-  // Android phone emulated on a Mac, which is not an iPad.
-  const isIPad = /iPad/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
-      && !/Android/.test(navigator.userAgent));
-  const isIPhone = /iPhone|iPod/.test(navigator.userAgent);
-  const isIOS = (isIPhone || isIPad) && !window.MSStream;
-  const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-  if (!isIOS || isStandalone) return;
-
-  const dismissed = localStorage.getItem('ninaivu:ios-install-dismissed');
-  if (dismissed) return;
-
-  const banner = document.getElementById('ios-install-banner');
-  const title = document.getElementById('ios-install-title');
-  const desc = document.getElementById('ios-install-desc');
-  const closeBtn = document.getElementById('ios-install-close');
-  if (!banner) return;
-
-  if (isIPad) {
-    if (title) title.textContent = i18n.t('Install Ninaivu on your iPad');
-    if (desc) {
-      desc.innerHTML = 'Tap <svg class="ios-share-glyph" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></svg> Share in Safari’s top toolbar, then select <strong>Add to Home Screen</strong> [+]';
-    }
-  } else {
-    if (title) title.textContent = i18n.t('Install Ninaivu on your iPhone');
-    if (desc) {
-      desc.innerHTML = 'Tap <svg class="ios-share-glyph" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></svg> Share below, then select <strong>Add to Home Screen</strong> [+]';
-    }
-  }
-
-  setTimeout(() => {
-    banner.hidden = false;
-  }, 2500);
-
-  closeBtn?.addEventListener('click', () => {
-    banner.hidden = true;
-    localStorage.setItem('ninaivu:ios-install-dismissed', '1');
-  });
-}
-
 async function finishStartup(auth) {
   hasStarted = true;
   applyHomeName(auth);
-  registerServiceWorker();
-  setupIOSInstallPrompt();
-  setupAndroidInstallPrompt();
+  offerInstall();
   watchSearchHint();
   // The certificate is for the house's own addresses. On the tailnet one the
   // browser already trusts a public certificate, and installing Ninaivu's there
@@ -531,218 +447,6 @@ async function finishStartup(auth) {
     return;
   }
   await start(auth.user);
-}
-
-function isNetworkFailure(error) {
-  if (!error) return false;
-  if (error instanceof TypeError) return true;
-  const msg = String(error.message || '').toLowerCase();
-  return msg.includes('failed to fetch') ||
-         msg.includes('networkerror') ||
-         msg.includes('load failed') ||
-         msg.includes('cannot reach') ||
-         msg.includes('connection refused') ||
-         msg.includes('504');
-}
-
-function setServerOffline() {
-  // Whatever else is true, the cover comes off: a boot overlay left over a
-  // page that is telling somebody the server is unreachable hides the one
-  // thing they need to read.
-  bootDone();
-  serverIsOffline = true;
-  // Only the offline message is shown while the server is away (style.css).
-  document.body.classList.add('is-offline');
-
-  const banner = $('#offline-banner');
-  if (banner) banner.hidden = false;
-  const bannerText = $('#offline-banner-text');
-  if (bannerText) bannerText.textContent = i18n.t('Ninaivu is offline at {host}. Reconnecting automatically…', { host: location.host });
-
-  if (!grid?.layout?.cells?.length) {
-    const empty = $('#empty');
-    if (empty) {
-      empty.classList.add('offline');
-      empty.hidden = false;
-    }
-    const skeleton = $('#skeleton');
-    if (skeleton) skeleton.classList.remove('on');
-    const title = $('#empty-title');
-    // Worded as what is known, not as a diagnosis: a stopped server and a
-    // certificate this browser does not trust fail identically from here, and
-    // the offline copy of this page hides the browser's own certificate warning.
-    if (title) title.textContent = i18n.t('Ninaivu is offline');
-    const text = $('#empty-text');
-    // On the tailnet address the likeliest cause is neither: Tailscale is off on
-    // this device, and a certificate is not the answer there (it is a public one).
-    const away = onTailnet();
-    // A certificate is a possible cause only on HTTPS; on plain HTTP, the
-    // default, it is the server or the network.
-    const secure = location.protocol === 'https:';
-    if (text) text.textContent = away
-      ? `This device can’t reach Ninaivu at ${location.host}. Away from home it is reached through Tailscale, so check that Tailscale is on and connected on this device.`
-      : secure
-        ? `This browser can’t reach Ninaivu at ${location.host}. Either the Ninaivu server is stopped, or this browser doesn’t trust Ninaivu’s HTTPS certificate.`
-        : `This browser can’t reach Ninaivu at ${location.host}. The Ninaivu server may be stopped, or this device may not be on the home network.`;
-    const hint = $('#empty-hint');
-    if (hint) {
-      hint.hidden = false;
-      hint.textContent = away
-        ? i18n.t('Open the Tailscale app, connect, then retry. If Tailscale is connected, the Ninaivu server may be stopped.')
-        : secure
-          ? i18n.t('Check what the browser sees: a security warning means the certificate needs installing on this device; a “can’t reach this page” error means the server needs starting.')
-          : i18n.t('Check that the Ninaivu computer is on and Ninaivu is running, and that this device is on the same Wi-Fi.');
-    }
-    const check = $('#empty-check');
-    if (check) check.hidden = false;
-    const action = $('#empty-action');
-    if (action) {
-      action.hidden = false;
-      action.textContent = i18n.t('Retry Connection');
-      action.onclick = () => checkConnection(true);
-    }
-  }
-
-  const badge = $('#ai-badge');
-  if (badge) {
-    badge.textContent = i18n.t('Server offline');
-    badge.className = 'ai-badge offline';
-    badge.hidden = false;
-  }
-
-  const rootPath = $('#root-path');
-  if (rootPath && (rootPath.textContent === i18n.t('No folder selected') || !state.status?.has_library)) {
-    rootPath.textContent = i18n.t('Server offline');
-  }
-
-  // Albums kept on this device for when there is no signal: offered on the
-  // banner, and opened at once when there is no gallery to show instead.
-  offerSavedAlbums({ open: !grid?.layout?.cells?.length }).catch(() => {});
-
-  if (!reconnectTimer) {
-    reconnectTimer = setInterval(() => checkConnection(false), 3000);
-  }
-}
-
-async function checkConnection(manual = false) {
-  if (isCheckingConnection) return;
-  isCheckingConnection = true;
-
-  const retryBtn = $('#offline-retry-btn');
-  const emptyAction = $('#empty-action');
-  if (manual) {
-    if (retryBtn) retryBtn.textContent = i18n.t('Checking…');
-    if (emptyAction && $('#empty')?.classList.contains('offline')) emptyAction.textContent = i18n.t('Checking…');
-  }
-
-  try {
-    const auth = await accountsApi.state();
-    if (reconnectTimer) {
-      clearInterval(reconnectTimer);
-      reconnectTimer = null;
-    }
-    serverIsOffline = false;
-    document.body.classList.remove('is-offline');
-    closeSavedAlbums();
-
-    const banner = $('#offline-banner');
-    if (banner) banner.hidden = true;
-    const empty = $('#empty');
-    if (empty?.classList.contains('offline')) {
-      empty.classList.remove('offline');
-      empty.hidden = true;
-    }
-    const hint = $('#empty-hint');
-    if (hint) hint.hidden = true;
-    const check = $('#empty-check');
-    if (check) check.hidden = true;
-
-    toast(i18n.t('Connected to Ninaivu server.'));
-
-    if (!hasStarted) {
-      await finishStartup(auth);
-    } else {
-      applyHomeName(auth);
-      await refreshStatus();
-      await Promise.all([reload(), refreshFacets(), loadMemories()]);
-    }
-  } catch {
-    if (manual) {
-      toast(i18n.t('Server is still unreachable.'), true);
-    }
-  } finally {
-    isCheckingConnection = false;
-    if (retryBtn) retryBtn.textContent = i18n.t('Retry now');
-    if (emptyAction && $('#empty')?.classList.contains('offline')) {
-      emptyAction.textContent = i18n.t('Retry Connection');
-    }
-  }
-}
-
-function setupNetworkStatusListeners() {
-  window.addEventListener('offline', () => {
-    setServerOffline();
-  });
-  window.addEventListener('online', () => {
-    checkConnection(false);
-  });
-}
-
-/* The first load ---------------------------------------------------------
- *
- * Real steps, not a bar that fills on a timer. Each one moves when the thing
- * it names has actually happened, so the percentage is a fact rather than an
- * animation — and if a step never arrives, the bar stops where it stopped and
- * says what it is waiting for, which is the truth.
- *
- * The weights are roughly what each step costs on a large library, so the bar
- * does not race to 90% and then sit there.
- */
-// The third item is a key, not a sentence: `i18n.t` is called where the line
-// is put on screen, because this array is built as the file loads and the
-// locale has not been fetched yet — translating here would freeze all four in
-// English, and these are the first words anybody sees.
-const BOOT_STEPS = [
-  ['signed-in', 15, i18n.key('Checking who you are')],
-  ['status', 30, i18n.key('Opening your library')],
-  ['photographs', 85, i18n.key('Finding your photographs')],
-  ['painted', 100, i18n.key('Almost there')],
-];
-let bootAt = 0;
-
-function bootStep(name) {
-  const box = $('#boot');
-  if (!box || box.hidden) return;
-  const step = BOOT_STEPS.find((s) => s[0] === name);
-  if (!step || step[1] <= bootAt) return;
-  bootAt = step[1];
-  const fill = $('#boot-fill');
-  if (fill) fill.style.width = `${bootAt}%`;
-  const percent = $('#boot-percent');
-  if (percent) percent.textContent = `${bootAt}%`;
-  const text = $('#boot-step');
-  // The next step's name, because what it says it is doing should be the
-  // thing it is waiting on, not the thing it has just finished.
-  const next = BOOT_STEPS[BOOT_STEPS.indexOf(step) + 1];
-  if (text && next) text.textContent = i18n.t(next[2]);
-}
-
-// Whatever goes wrong, the cover comes off within this long. Every path that
-// ends in something worth looking at calls bootDone itself; this is for the
-// path nobody thought of, because an overlay that outlives its page is a
-// worse bug than the empty page it replaced.
-setTimeout(() => bootDone(), 30000);
-
-function bootDone() {
-  const box = $('#boot');
-  if (!box || box.hidden) return;
-  bootStep('painted');
-  box.classList.add('done');
-  // The rest of the shell, fetched quietly now that nobody is waiting.
-  warmShell();
-  // Left in the DOM for the length of the fade, then taken out so it can
-  // never swallow a click.
-  setTimeout(() => { box.hidden = true; }, 400);
 }
 
 async function start(user) {
@@ -1415,7 +1119,7 @@ function setLoading(on) {
   $('#skeleton').classList.toggle('on', on && !grid.layout.cells.length);
   if (on && !grid.layout.cells.length) {
     drawSkeleton($('#skeleton'));
-    if (!serverIsOffline) $('#empty').hidden = true;
+    if (!isServerOffline()) $('#empty').hidden = true;
   }
 }
 
@@ -2066,57 +1770,6 @@ function loadDuplicatesIfNeeded() {
 
 /* -- scrubber ----------------------------------------------------------- */
 
-/** The rail's height when the marks were placed: read once there, not on
- *  every scroll frame, where reading it would force a layout. */
-let scrubberRail = 0;
-/** Each month mark, with where it sits on the rail in pixels. */
-let scrubberMarks = [];
-
-function buildScrubber() {
-  const scrubber = $('#scrubber');
-  const track = $('#scrubber-track');
-  const headers = grid.layout.headers;
-  track.innerHTML = '';
-  scrubberMarks = [];
-  if (headers.length < 3 || grid.layout.height < grid.scroller.clientHeight * 2) {
-    scrubber.hidden = true;
-    return;
-  }
-  scrubber.hidden = false;
-
-  // One tick per month, and never two ticks closer than 26px, so the rail
-  // stays readable however dense the library is. Months are named, years are
-  // written out where they change (see scrubberTicks in layout.js).
-  // Placed where the marker will be when the grid is scrolled to that month:
-  // the marker goes by scroll position, not by height, and a mark placed by
-  // height sat a screen's worth below the month it named near the end.
-  const total = Math.max(1, grid.layout.height - grid.scroller.clientHeight);
-  const railHeight = Math.max(1, scrubber.clientHeight || grid.scroller.clientHeight);
-  scrubberRail = railHeight;
-  const locale = i18n.locale();
-  const monthName = new Intl.DateTimeFormat(locale, { month: 'short' });
-  const yearName = new Intl.DateTimeFormat(locale, { year: 'numeric' });
-
-  for (const tick of scrubberTicks(headers, total, railHeight, 26)) {
-    const mark = document.createElement('span');
-    // Kept clear of the rail's ends, where half the label was cut off.
-    mark.style.top = `clamp(7px, ${tick.frac * 100}%, calc(100% - 7px))`;
-    mark.dataset.frac = String(tick.frac);
-    if (tick.month) {
-      const date = new Date(`${tick.month}-01T00:00:00`);
-      mark.textContent = (tick.year ? yearName : monthName).format(date);
-      mark.classList.toggle('year', tick.year);
-    } else {
-      mark.textContent = tick.key === 'match' ? i18n.t('Top') : i18n.t('Undated');
-    }
-    track.appendChild(mark);
-    scrubberMarks.push({ mark, y: Math.max(7, Math.min(railHeight - 7, tick.frac * railHeight)) });
-  }
-  positionScrubber(grid.scroller.scrollTop /
-    Math.max(1, grid.layout.height - grid.scroller.clientHeight));
-  labelScrubber(sectionAt(grid.layout, grid.scroller.scrollTop + 40));
-}
-
 /* -- remembering the place ------------------------------------------------ */
 
 /** Each view's place — All media, an album, a person, a search — kept on this
@@ -2225,10 +1878,6 @@ async function loadAllPages(limit = GALLERY_PAGE) {
   }
 }
 
-function scrubbing() {
-  return Boolean($('#scrubber')?.classList.contains('active'));
-}
-
 /** The rest of a large view, fetched as soon as its first piece is on screen
  *  rather than when the scroll comes near the end of it. The timeline rail is
  *  drawn from what is held, so until then it covered only the newest piece and
@@ -2257,117 +1906,6 @@ function wireJump() {
       btn.focus();
     }
   });
-}
-
-/** The marker's own label: the month and year it is on. Written only when
- *  the month changes — a scroll, or a drag of the handle, asks every frame —
- *  and with one formatter kept for the language in use: making one for each
- *  label cost more than everything else the rail does in a frame. */
-let scrubberLabel = { key: null, locale: null, format: null };
-function labelScrubber(section) {
-  if (!section) return;
-  const locale = i18n.locale();
-  const key = section.key === 'match' ? 'match'
-    : /^\d{4}-\d{2}/.test(section.key) ? section.key.slice(0, 7) : 'unknown';
-  if (key === scrubberLabel.key && locale === scrubberLabel.locale) return;
-  if (locale !== scrubberLabel.locale || !scrubberLabel.format) {
-    scrubberLabel.format = new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric' });
-  }
-  scrubberLabel.key = key;
-  scrubberLabel.locale = locale;
-  const label = $('#scrubber-thumb').querySelector('span');
-  if (key === 'match') label.textContent = i18n.t('Best matches');
-  else if (key === 'unknown') label.textContent = i18n.t('Undated');
-  else label.textContent = scrubberLabel.format.format(new Date(`${key}-01T00:00:00`));
-}
-
-function positionScrubber(ratio) {
-  const thumb = $('#scrubber-thumb');
-  const at = Math.max(0, Math.min(1, ratio));
-  // Clamped like the marks, so the marker's own label is never cut in half
-  // at either end of the rail. Moved with a transform: moving it with `top`
-  // laid the page out again on every frame of a scroll or a drag.
-  const rail = scrubberRail || 1;
-  const thumbY = Math.max(12, Math.min(rail - 12, at * rail));
-  thumb.style.transform = `translateY(${thumbY}px) translateY(-50%)`;
-  // The marker carries the month it is on; a mark it would sit on top of
-  // gives way, rather than showing through half-covered.
-  for (const { mark, y } of scrubberMarks) {
-    mark.classList.toggle('covered', Math.abs(y - thumbY) < 20);
-  }
-}
-
-function wireScrubber() {
-  const scrubber = $('#scrubber');
-  const thumb = $('#scrubber-thumb');
-  let dragging = false;
-  // Where the rail is, measured once when the handle is taken hold of: it
-  // does not move during a drag, and measuring it on every move made the
-  // browser lay the page out there and then.
-  let rail = null;
-  let hoverTimer = 0;
-
-  const seek = (clientY) => {
-    const rect = scrubber.getBoundingClientRect();
-    grid.scrollToRatio((clientY - rect.top) / rect.height);
-  };
-
-  // While the handle is held the grid follows it showing each tile's colour,
-  // and the pictures are fetched for where it is let go, or held still
-  // (Grid.beginScrub) — not for every month it passes on the way.
-  thumb.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
-    dragging = true;
-    clearTimeout(hoverTimer);
-    rail = scrubber.getBoundingClientRect();
-    scrubber.classList.add('active');
-    thumb.setPointerCapture(event.pointerId);
-    grid.beginScrub();
-    event.preventDefault();
-  });
-  thumb.addEventListener('pointermove', (event) => {
-    if (!dragging || !rail) return;
-    grid.scrubTo((event.clientY - rail.top) / Math.max(1, rail.height));
-  });
-  const letGo = () => {
-    if (!dragging) return;
-    dragging = false;
-    rail = null;
-    scrubber.classList.remove('active');
-    grid.endScrub();
-  };
-  thumb.addEventListener('pointerup', letGo);
-  thumb.addEventListener('pointercancel', letGo);
-  thumb.addEventListener('lostpointercapture', letGo);
-  scrubber.addEventListener('click', (event) => {
-    if (event.target === thumb || thumb.contains(event.target)) return;
-    seek(event.clientY);
-  });
-  // A mouse resting on the rail is about to take the grid there: the
-  // pictures around that place are fetched while it rests, so the jump
-  // lands on a screen already drawn.
-  scrubber.addEventListener('pointermove', (event) => {
-    if (dragging || event.pointerType !== 'mouse') return;
-    clearTimeout(hoverTimer);
-    hoverTimer = setTimeout(() => {
-      const rect = scrubber.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-      const max = Math.max(0, grid.layout.height - grid.scroller.clientHeight);
-      grid.prefetchAround(max * ratio);
-    }, 150);
-  });
-  scrubber.addEventListener('pointerleave', () => clearTimeout(hoverTimer));
-  // The marker is placed in pixels along the rail, so a window made taller
-  // or shorter places the marks and the marker again.
-  if ('ResizeObserver' in window) {
-    let railSeen = 0;
-    new ResizeObserver(() => {
-      const height = scrubber.clientHeight;
-      if (!height || height === railSeen) return;
-      railSeen = height;
-      if (grid?.layout && !scrubber.hidden) buildScrubber();
-    }).observe(scrubber);
-  }
 }
 
 /* ========================================================================

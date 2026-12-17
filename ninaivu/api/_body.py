@@ -7,6 +7,9 @@ from typing import Any
 
 from flask import abort, request
 
+from .. import problems
+from ..utils import folder_text as _folder_text
+
 #: No settings or selection a screen sends comes near this (100,000 item ids
 #: are under a megabyte). A body claiming more is refused before it is read
 #: into memory, rather than parsed and then found wrong. The routes that take
@@ -90,7 +93,11 @@ def json_object() -> dict[str, Any]:
     return data
 
 
-def validate_folder_text(value: str) -> None:
-    """Reject NUL before platform-dependent Path checks can hide it."""
-    if "\x00" in value:
-        abort(400, description="That folder or file name has a character no folder can have.")
+def folder_text(value: Any, *, whole: bool = False, empty_ok: bool = True) -> str:
+    """*value* as a folder name a person typed, checked the same way on every
+    platform (``utils/folder_text.py``), or a 400 with its stable reason.
+    Every route that takes a folder asks this before the text is a path."""
+    try:
+        return _folder_text.check(value, whole=whole, empty_ok=empty_ok)
+    except _folder_text.BadFolder as bad:
+        problems.refuse(400, bad.message, bad.reason)

@@ -14,7 +14,7 @@ from ..server import auth
 from ..server.auth import current_user, require_admin
 from ..storage import db
 from ..storage import importer as importer_mod
-from ._body import json_object
+from ._body import folder_text, json_object
 
 import_bp = Blueprint("import", __name__)
 
@@ -29,7 +29,7 @@ def _importer() -> importer_mod.Importer:
 
 def _folder(data) -> tuple[Path | None, str | None]:
     """The export folder asked for, or why it cannot be used."""
-    raw = str((data or {}).get("folder") or "").strip()
+    raw = folder_text((data or {}).get("folder"))
     if not raw:
         return None, "Choose the folder the export was downloaded into."
     folder = Path(raw).expanduser()

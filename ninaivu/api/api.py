@@ -39,7 +39,7 @@ from flask import (
 
 from PIL import Image
 
-from .. import __version__, about, ai as ai_mod
+from .. import __version__, about, ai as ai_mod, problems
 from ..utils import phrase, proxies, query, tamil_words
 from ..ask import question as asked_kit
 from ..server import features
@@ -3902,7 +3902,8 @@ def json_errors(error):  # noqa: ANN001
         stock = getattr(type(error), "description", None)
         if description == stock or not description:
             description = PLAIN_ERRORS.get(code, PLAIN_ERRORS[500])
-        return jsonify({**body_for(description), "status": code}), code
+        reason = getattr(error, "reason", None) or problems.for_status(code)
+        return jsonify({**body_for(description), "status": code, "reason": reason}), code
     return error
 
 
@@ -3918,7 +3919,8 @@ def number_too_large(error: OverflowError):
     OverflowError is a fault, and is answered as one.
     """
     if request.path.startswith("/api/") and "SQLite INTEGER" in str(error):
-        return jsonify({**body_for(said("That number is too large.")), "status": 400}), 400
+        return jsonify({**body_for(said("That number is too large.")), "status": 400,
+                        "reason": problems.NUMBER_TOO_LARGE}), 400
     from werkzeug.exceptions import InternalServerError                      # noqa: PLC0415
     current_app.logger.error("Unhandled OverflowError on %s", request.path, exc_info=error)
     return json_errors(InternalServerError(original_exception=error))
@@ -3937,7 +3939,7 @@ def null_in_a_path(error: ValueError):
     """
     if request.path.startswith("/api/") and "embedded null" in str(error):
         return jsonify({**body_for(said("That folder or file name has a character no folder can have.")),
-                        "status": 400}), 400
+                        "status": 400, "reason": problems.INVALID_PATH}), 400
     raise error
 
 
