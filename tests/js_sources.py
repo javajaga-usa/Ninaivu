@@ -16,6 +16,12 @@ def _read(names) -> str:
     return "\n".join((JS / name).read_text(encoding="utf-8") for name in names)
 
 
+def grid_base() -> str:
+    """The gallery grid's base: layout and scrolling (grid-base.js), its tiles
+    (grid-tiles.js) and its input (grid-input.js), split apart in 6.0."""
+    return _read(["grid-base.js", "grid-tiles.js", "grid-input.js"])
+
+
 def family_app() -> str:
     """app.js, the family app's pages and the shared helpers."""
     pages = sorted(p.relative_to(JS).as_posix() for p in (JS / "pages" / "family").glob("*.js"))

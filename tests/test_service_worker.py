@@ -82,7 +82,7 @@ def test_a_worker_that_cannot_reach_the_server_lets_go():
     is Offline" while the server was up. The page drops it when registering
     fails, and the offline page asks the server itself and reloads, without
     the worker, as soon as it answers."""
-    for name in ("app.js", "admin.js"):
+    for name in ("gallery/startup.js", "admin.js"):
         js = (SW.parent / "js" / name).read_text(encoding="utf-8")
         assert ".catch(dropStaleWorkers)" in js, name
     source = SW.read_text(encoding="utf-8")
