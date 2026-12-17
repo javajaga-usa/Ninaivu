@@ -21,6 +21,10 @@ States:
   that crashes the decoder, say). Kept so it is not handed out again at this
   version, and so the console can say how many there were.
 
+These are the states of ``ninaivu/lifecycle.py`` (a row left ``running`` by a
+stop is ``interrupted`` there, and goes back to ``queued`` at once), and the
+attempts and the fortnight are its ``RULES["tasks"]``.
+
 Each task carries the version of the derivation it was made for. A
 derivation whose version goes up (a better face model) makes its old rows
 stale; :meth:`TaskStore.prune` drops them, and the derivation's own owed
@@ -34,17 +38,19 @@ import time
 from pathlib import Path
 from typing import Iterable, Sequence
 
+from .. import lifecycle
+
 #: Times a task is handed out before it is set aside as failed. Twice: a
 #: worker can die for reasons that have nothing to do with the photograph it
 #: had (the computer short of memory for a moment), so one death is not
 #: proof; two deaths on the same file are.
-MAX_ATTEMPTS = 2
+MAX_ATTEMPTS = lifecycle.RULES["tasks"].attempts
 
 #: Days a failed task stays set aside before it is tried again. Two failures
 #: can be for a reason that was not the file's (a drive that dropped for a
 #: moment, a decoder fixed since), and nothing else ever retried them; a file
 #: that really is damaged costs two more tries a fortnight (audit C-15).
-RETRY_FAILED_DAYS = 14
+RETRY_FAILED_DAYS = lifecycle.RULES["tasks"].failed_again_after / lifecycle.DAY
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -219,12 +225,12 @@ class TaskStore:
         """A task that did not finish. Queued again while it has attempts
         left; set aside for good after :data:`MAX_ATTEMPTS`. Returns whether
         it was set aside."""
-        final = attempts >= MAX_ATTEMPTS
+        state = lifecycle.RULES["tasks"].after_failure(attempts)
         with self._lock:
             self._conn.execute(
                 "UPDATE tasks SET state=?, error=?, owner=NULL, updated_at=? WHERE id=?",
-                ("failed" if final else "queued", str(error)[:500], time.time(), int(task_id)))
-        return final
+                (state, str(error)[:500], time.time(), int(task_id)))
+        return state == lifecycle.FAILED
 
     def release(self, task_ids: Iterable[int]) -> None:
         """Hand back tasks that were taken but not started (a stop), without

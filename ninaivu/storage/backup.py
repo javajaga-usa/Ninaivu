@@ -21,6 +21,7 @@ about to do.
 
 from __future__ import annotations
 
+from .. import lifecycle
 from .. import __version__
 from ..utils.files import sha256_file
 from ..utils.pgzip import ParallelGzipWriter
@@ -1049,8 +1050,8 @@ def tidy_records(cfg, now: float | None = None) -> dict[str, int]:
 #: After a scheduled bundle that failed (not written, or did not verify),
 #: how long before the schedule tries again: an hour, doubling with each
 #: failure in a row, to at most a day. A success starts it again at an hour.
-RETRY_FIRST = 60 * 60.0
-RETRY_MOST = 24 * 3600.0
+RETRY_FIRST = lifecycle.RULES["backup_bundle"].retry_after
+RETRY_MOST = lifecycle.RULES["backup_bundle"].retry_most
 
 
 class BackupKeeper:

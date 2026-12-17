@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import lifecycle
 from . import crypto, limits, store
 from .drive import CHUNK, DriveClient, DriveError, NeedsReconnect
 from .upload_cache import UploadCache
@@ -60,8 +61,8 @@ WINDOW_POLL = 30.0
 #: How long to wait after a retryable failure, doubling, capped. Google asks
 #: for exponential backoff on 429 and 5xx and it is in everybody's interest:
 #: hammering a rate limit is how an account gets a longer one.
-BACKOFF_START = 4.0
-BACKOFF_MAX = 300.0
+BACKOFF_START = lifecycle.RULES["cloud_upload"].retry_after
+BACKOFF_MAX = lifecycle.RULES["cloud_upload"].retry_most
 
 #: Pause between files. Nothing to do with rate limits — it is a moment for the
 #: rest of the house to get a packet in edgeways. Kept short (50 ms) because the

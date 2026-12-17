@@ -33,6 +33,8 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+
+from .. import lifecycle
 from ..server.config import (AMBIGUOUS_EXTS, AUDIO_EXTS, IMAGE_EXTS,
                             RAW_EXTS, VIDEO_EXTS)
 from ..utils import source_version as source_version_mod
@@ -106,7 +108,7 @@ _RECENT_ORDER = "COALESCE(NULLIF(done_at,0), queued_at)"
 #: After this many failures a file stops being retried automatically. It stays
 #: in the list, with its error, for somebody to look at — a queue that retries
 #: a permanently broken file for ever never gets to the ones behind it.
-MAX_ATTEMPTS = 5
+MAX_ATTEMPTS = lifecycle.RULES["cloud_upload"].attempts
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cloud_uploads (

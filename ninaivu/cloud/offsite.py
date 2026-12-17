@@ -61,6 +61,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import lifecycle
 from ..copies import ledger
 from ..utils.files import same_bytes, sha256_file, stays_inside
 from ..words import said
@@ -89,7 +90,7 @@ CREATE TABLE IF NOT EXISTS offsite_meta (key TEXT PRIMARY KEY, value TEXT NOT NU
 #: After a run that did not finish (the disk away, the service refusing, an
 #: error), how long before the schedule tries again: soon, not a whole day
 #: later. The same as the local copy's (storage/mirror.py RETRY_AFTER).
-RETRY_AFTER = 60 * 60.0
+RETRY_AFTER = lifecycle.RULES["offsite"].retry_after
 
 MANIFEST = "manifest.ninaivu"
 #: The manifest as it was before the latest run, kept in case that one is lost.

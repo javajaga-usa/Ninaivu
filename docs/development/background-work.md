@@ -225,6 +225,44 @@ Not on it yet, each with its reason:
   keepers (`ninaivu-replica-front`, `ninaivu-replica-receive`) and the
   tailnet certificate (`ninaivu-tailnet-cert`): periodic, not yet moved.
 
+## States and retry rules (6.0)
+
+Every kind of background work uses the same six states, defined in
+`ninaivu/lifecycle.py`:
+
+| State | Meaning |
+| --- | --- |
+| `queued` | Owed and waiting its turn: a worker, the schedule, the daily catch-up window, or a quiet moment. |
+| `running` | Being done now. |
+| `paused` | Not moving, on purpose or for a reason that passes by itself: Pause was pressed, memory is short, the disk or share is away, the model is missing. |
+| `interrupted` | It was running when Ninaivu stopped or a worker died. It goes back to `queued` at the next start, and the attempt is not counted. |
+| `failed` | Tried as often as its rule allows. It is set aside with its error until its rule or a person tries it again. |
+| `completed` | Done. Nothing more is owed. |
+
+Work may move only along `lifecycle.TRANSITIONS`. For example, `interrupted`
+and `failed` go back to `queued`, never straight to `running`. The status strip
+(`/api/status/activity`) gives each running job a `state` of `running` or
+`paused`. The console's job list (`/api/admin/jobs`) gives each row a
+`lifecycle` state next to its own word: waiting is `queued`, unavailable is
+`paused`, complete is `completed`, and off is none.
+
+`lifecycle.RULES` sets what happens after a failure for each kind of work.
+The modules that do the work take their numbers from this table, and
+`tests/test_lifecycle.py` checks that they do:
+
+| Work | Attempts per item | Run retried after | Set-aside item retried after |
+| --- | --- | --- | --- |
+| `tasks` (job engine: describing, faces, words) | 2, an interruption is free | (as the queue drains) | 14 days |
+| `second_copy` | no limit | 1 hour | |
+| `offsite` | no limit | 1 hour | |
+| `secondary` (Mugil two computers) | no limit | 1 hour | |
+| `cloud_upload` (Google Drive) | 5 | 4 s, doubling to 5 min | only when asked |
+| `backup_bundle` | no limit | 1 hour, doubling to 1 day | |
+| `import_file` (import from another disk) | 2 | 30 s, at the end of the same run | |
+
+A new kind of background work adds its rule to `RULES`, reads its constants
+from it, reports its state in these words, and gets a row in this table.
+
 ## Adding a new background job
 
 1. If it runs on a schedule or on request, declare it as a `Job` on the
@@ -240,3 +278,5 @@ Not on it yet, each with its reason:
    cross itself off with `resume.done`.
 5. Write one log line when it starts and one when it ends, with the counts.
    That is how a stalled job gets noticed.
+6. Give it a retry rule in `ninaivu/lifecycle.py` and report its state in
+   those six words (above).

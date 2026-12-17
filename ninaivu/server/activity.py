@@ -25,6 +25,8 @@ Every job reports the same few things:
 ``percent``  0-100, or ``None`` when it genuinely cannot be known yet
 ``eta``      seconds left, or ``None``; the browser puts it into words
 ``paused``   it is running but not moving, and says so rather than looking hung
+``state``    ``running`` or ``paused``, in the words every kind of background
+             work shares (``ninaivu/lifecycle.py``)
 ``page``     the console page that can look at it properly, or stop it
 ``uses``     ``disk``, ``cpu``, ``network`` — what this one is actually spending
 """
@@ -34,6 +36,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable
 
+from .. import lifecycle
 from ..words import said
 
 log = logging.getLogger(__name__)
@@ -86,6 +89,7 @@ def _job(id_: str, title: str, detail: str, *, page: str, uses: list[str],
         "percent": percent,
         "eta": float(eta) if eta else None,
         "paused": bool(paused),
+        "state": lifecycle.PAUSED if paused else lifecycle.RUNNING,
         "page": page,
         "uses": uses,
     }

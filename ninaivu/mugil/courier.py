@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote, urlencode, urlsplit
 
+from .. import lifecycle
 from .. import __version__
 from . import PRIMARY, pairing, role
 from ..storage import fingerprints, library_id
@@ -60,7 +61,7 @@ LOOK_EVERY = 10 * 60.0
 FIRST_COPY_AFTER = 60.0
 
 #: After a run that did not finish, how long before one is tried by itself.
-RETRY_AFTER = 60 * 60.0
+RETRY_AFTER = lifecycle.RULES["secondary"].retry_after
 
 #: How often the keeper asks after the Secondary between runs, and how long
 #: it may go unseen, or how full its disk may be, before somebody is told.
