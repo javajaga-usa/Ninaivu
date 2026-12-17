@@ -305,10 +305,16 @@ final class ThumbStore {
     }
 
     private func prune(person: Int, wanted: Wanted) throws -> Int64 {
-        let prefix = root.appendingPathComponent("p\(person)", isDirectory: true).path + "/"
+        // The walk may hand back the folder by its real path (/private/var
+        // for /var on macOS, or wherever a linked home folder really is):
+        // a path that did not match kept every out-of-date picture for ever.
+        let folder = root.appendingPathComponent("p\(person)", isDirectory: true)
+        // (resolvingSymlinksInPath drops a leading /private, so it is added back.)
+        let real = folder.resolvingSymlinksInPath().path
+        let prefixes = Set([folder.path, real, "/private" + real]).map { $0 + "/" }
         do {
             return try Self.budget.reconcile(limit: Self.limit) { file in
-                guard file.path.hasPrefix(prefix) else { return true }
+                guard prefixes.contains(where: { file.path.hasPrefix($0) }) else { return true }
                 let parts = file.lastPathComponent.split(separator: "-", maxSplits: 1)
                 guard parts.count == 2, let id = Int(parts[0]), let version = wanted.versions[id] else {
                     return false
