@@ -99,6 +99,7 @@ OPEN: dict[str, tuple[str, str]] = {
     "api.similar": ("guest", GATE),
     "api.occasions": ("guest", GATE),
     "api.discover": ("guest", GATE),
+    "api.discover_spread": ("guest", GATE),
     "api.memories_on_this_day": ("guest", GATE),
     "api.thumb": ("guest", GATE),
     "api.placeholders_for": ("guest", GATE),

@@ -160,6 +160,11 @@ let searchController = null;
 let paging = { next: null, filters: null, signal: null, loading: false };
 /** Items per piece as the grid is scrolled; about a quarter of a second each. */
 const GALLERY_PAGE = 25000;
+/** What Home asks the gallery for: enough for its covers and its row of
+ *  recent photographs (home.js keeps 48 at most), with room for the videos and
+ *  hidden items it passes over. The date-diverse rest comes from
+ *  /api/discover/spread, never from paging through the gallery (NIN-009). */
+const HOME_SAMPLE = 60;
 /** The most one request may ask for (the server's own cap). */
 const GALLERY_MAX_PAGE = 200000;
 let hasStarted = false;
@@ -659,6 +664,7 @@ function showAwayLibraries(status) {
 
 async function refreshStatus(asked = null) {
   countsAskedAt = Date.now();
+  const hadLibrary = Boolean(state.status?.has_library);
   try {
     if (asked) {
       const { value, error } = await asked;
@@ -676,6 +682,11 @@ async function refreshStatus(asked = null) {
     return;
   }
   showAwayLibraries(state.status);
+  // The library went away while the gallery or Home stood on it (an admin
+  // removed it, or it was never set up after all): reload() calls off what
+  // is still being asked for, clears Home and says there is no library, so a
+  // late answer is never drawn over that (plan NIN-008).
+  if (hadLibrary && !state.status.has_library && hasStarted) reload({ resetScroll: true });
   const { stats, ai, user } = state.status;
   if (user) {
     state.user = user;
@@ -933,7 +944,7 @@ async function reload({ resetScroll = false } = {}) {
 
   try {
     const data = await api.segments(filters, signal, {
-      limit: spotlight ? 120 : Math.min(GALLERY_MAX_PAGE, Math.max(GALLERY_PAGE, held)),
+      limit: spotlight ? HOME_SAMPLE : Math.min(GALLERY_MAX_PAGE, Math.max(GALLERY_PAGE, held)),
     });
     if (signal.aborted) return;
     const segments = data.segments;
@@ -956,11 +967,10 @@ async function reload({ resetScroll = false } = {}) {
     if (spotlight) {
       familyHome.show(segments, activeMemories, resetScroll);
       if (next != null && !$('#family-home').hidden) {
-        // A second bounded page from the other end of the timeline gives
-        // a large recent import some older company. Never delay first paint.
-        api.segments({ ...filters, kinds: ['picture'], sort: 'date_asc' }, signal, { limit: 24 }).then((older) => {
-          if (!signal.aborted) familyHome.older(older.segments);
-        }).catch(() => { /* Keep the first page if offline. */ });
+        // A small sample drawn across the whole timeline, a month here and
+        // a month there, gives a large recent import older company (plan
+        // NIN-009). Never delay first paint.
+        familyHome.widen(signal);
       }
     }
     keepForOffline(filters, segments, data.thumb_sizes);

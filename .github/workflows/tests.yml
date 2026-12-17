@@ -266,9 +266,7 @@ jobs:
           pip install -e . -e extensions/creative-studio
       - name: Test the Mac Viewer photo store
         if: runner.os == 'macOS'
-        run: |
-          swiftc -swift-version 5 installers/macos/viewer/Sources/PhotoBudget.swift installers/macos/viewer/Tests/main.swift -o "$RUNNER_TEMP/photo-budget-tests"
-          "$RUNNER_TEMP/photo-budget-tests"
+        run: bash installers/macos/viewer/test.sh
       - name: The tier is measured, not set
         run: python -c "from ninaivu.server import tiers, config; t = tiers.current(config.Config()); print(t); assert t['tier'] == 'full', t"
       - name: Run the Full-tier tests, and the suite on top

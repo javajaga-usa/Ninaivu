@@ -182,7 +182,7 @@ function bookButton(bar) {
  *  With none it opens at its own library picker. */
 export async function openStudioFor(ids, { filters = null, returnFocus = document.activeElement, sourceId = null } = {}) {
   try {
-    const { openCreativeStudio } = await import('./creative-studio.js');
+    const { openCreativeStudio } = await import('../creative-studio.js');
     await openCreativeStudio({ ids, filters, returnFocus, sourceId, canSave: !!sourceId && !!state.user?.can?.rotate,
                                onSaved: () => reload() });
   } catch {
