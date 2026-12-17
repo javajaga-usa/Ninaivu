@@ -417,6 +417,7 @@ def _approve(conn, cfg, upload_id, reviewer, creation_date, staged):
             place = record.pop("_place", None)
             pinned = record.pop("_pin_visibility", False)
             colour_of = record.pop("_colour_of", None)
+            edit_of = record.pop("_edit_of", None)
             key = creation_date or record.get("date_key")
             # A derivative keeps its source's date, and a library photograph is
             # allowed to have no date at all -- so only parse one when it is
@@ -467,6 +468,9 @@ def _approve(conn, cfg, upload_id, reviewer, creation_date, staged):
             values = db.NEW_ASSET_ID + ', ' + ', '.join(f':{f}' for f in db._ASSET_FIELDS)
             cur = conn.execute(f"INSERT INTO assets ({columns}) VALUES ({values})", payload)
             asset_id = cur.lastrowid
+            if edit_of:
+                from ..storage import edits                            # noqa: PLC0415
+                edits.record(conn, asset_id, int(edit_of), upload.get("uploaded_by"))
             if colour_of:
                 # A colour copy of a black-and-white photograph (api_colour.py).
                 conn.execute("INSERT OR REPLACE INTO colour_copies(asset_id, source_id, version, "

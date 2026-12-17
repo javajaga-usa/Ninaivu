@@ -6090,5 +6090,19 @@
   "{count} of these photographs are kept in no copy. Erased, they are gone from everywhere.": "இவற்றில் {count} புகைப்படங்கள் எந்த நகலிலும் இல்லை. அழித்தால், அவை எல்லா இடத்திலிருந்தும் போய்விடும்.",
   "{count} on a drive that is not connected": "இணைக்கப்படாத இயக்ககத்தில் {count}",
   "{count} photographs are kept at fewer than {policy} other places.": "{count} புகைப்படங்கள் {policy} க்கும் குறைவான பிற இடங்களில் வைக்கப்பட்டுள்ளன.",
-  "{count} photographs are kept nowhere but the library.": "{count} புகைப்படங்கள் நூலகத்தைத் தவிர வேறு எங்கும் வைக்கப்படவில்லை."
+  "{count} photographs are kept nowhere but the library.": "{count} புகைப்படங்கள் நூலகத்தைத் தவிர வேறு எங்கும் வைக்கப்படவில்லை.",
+  "From years ago": "பல ஆண்டுகளுக்கு முன்",
+  "Open the map": "வரைபடத்தைத் திற",
+  "Lately in the family": "சமீபத்தில் குடும்பத்தில்",
+  "Play on TV": "தொலைக்காட்சியில் காட்டு",
+  "New album by {name}": "{name} உருவாக்கிய புதிய ஆல்பம்",
+  "New album": "புதிய ஆல்பம்",
+  "A story was told": "ஒரு கதை சொல்லப்பட்டது",
+  "Colour theme": "வண்ணக் கருப்பொருள்",
+  "Colour theme: {name}": "வண்ணக் கருப்பொருள்: {name}",
+  "Peacock": "மயில்",
+  "Lotus": "தாமரை",
+  "Marigold": "சாமந்தி",
+  "Kolam": "கோலம்",
+  "Compare with the original": "மூலப்படத்துடன் ஒப்பிடு"
 }

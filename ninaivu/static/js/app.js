@@ -32,7 +32,7 @@ import { activeDialog, installDialogLayer, registerDialog } from './dialogs.js';
 import {
   clearFilters, connectSidebar, loadAlbums, loadOccasions, loadPeople, occasionTitle,
   openStudioFor, renderAlbums, renderFilterBar, renderFolders, renderOccasions,
-  renderTagCloud, renderYears, showPerson, syncChips, wireAlbums,
+  renderTagCloud, renderYears, showPerson, showTrip, syncChips, wireAlbums,
 } from './gallery/sidebar.js';
 import { connectSelection, deleteSelected, wireSelection } from './gallery/selection.js';
 import { connectSearch, showVoiceSearch, stopSearch, wireSearch } from './gallery/search.js';
@@ -155,6 +155,18 @@ function applyTheme(theme) {
 }
 
 window.applyTheme = applyTheme;
+
+/** The optional colour themes (5.8): only the accent changes, on top of
+ *  light, dark or the system's choice (css/family-home.css). Kept on this
+ *  device, as the theme is. */
+const ACCENTS = ['', 'peacock', 'lotus', 'marigold', 'kolam'];
+function applyAccent(name) {
+  const accent = ACCENTS.includes(name) ? name : '';
+  if (accent) document.documentElement.dataset.accent = accent;
+  else delete document.documentElement.dataset.accent;
+  try { localStorage.setItem('ninaivu.accent', accent); } catch { /* private */ }
+  return accent;
+}
 window.addEventListener('storage', (event) => {
   if (event.key === 'mv.theme' || event.key === 'ninaivu.theme') {
     try {
@@ -189,6 +201,7 @@ async function init() {
     })()
     || 'system';
   applyTheme(initialTheme);
+  try { applyAccent(localStorage.getItem('ninaivu.accent') || ''); } catch { /* private */ }
 
   // Before the first paint anybody will notice: the page is marked up in
   // English and translated in place, so doing this after the gallery drew
@@ -219,7 +232,15 @@ async function init() {
   viewer.onChange = () => { reload(); };
 
   wireChrome();
-  wireFamilyHome((ids, index) => viewer.open(ids, index));
+  // Where Home's discovery cards lead: the gallery's own person and trip
+  // views, the map, an album, and the photo frame as one thing's slideshow.
+  wireFamilyHome((ids, index) => viewer.open(ids, index), {
+    person: showPerson,
+    trip: showTrip,
+    place: (place) => openPage('map').then((page) => page?.openMap(place ? { bounds: place.bounds } : {})),
+    album: (id) => $('#album-list [data-album="' + Number(id) + '"]')?.click(),
+    tv: (within) => openFrame({ within }),
+  });
   $('#home-resume').onclick = resumeGallery;
   wireGrid();
   wireViewer();
@@ -1527,6 +1548,7 @@ function wireChrome() {
   });
 
   $('#theme-btn').onclick = cycleTheme;
+  $('#accent-btn').onclick = cycleAccent;
   // One button, two languages: a picker would be more than this needs. If a
   // third is ever added this becomes a menu, and the label already says which
   // one you are about to get.
@@ -1715,6 +1737,14 @@ function cycleTheme() {
   toast(i18n.t('Theme: {theme}', { theme: i18n.t(THEME_NAMES[document.documentElement.dataset.theme] || 'System') }));
 }
 window.cycleTheme = cycleTheme;
+function cycleAccent() {
+  const current = document.documentElement.dataset.accent || '';
+  const next = applyAccent(ACCENTS[(ACCENTS.indexOf(current) + 1) % ACCENTS.length]);
+  toast(i18n.t('Colour theme: {name}', { name: i18n.t(ACCENT_NAMES[next]) }));
+}
+// Named here, translated where shown (see i18n.key).
+const ACCENT_NAMES = { '': i18n.key('Standard'), peacock: i18n.key('Peacock'), lotus: i18n.key('Lotus'),
+  marigold: i18n.key('Marigold'), kolam: i18n.key('Kolam') };
 // Named here, translated where shown (see i18n.key).
 const THEME_NAMES = { light: i18n.key('Light'), dark: i18n.key('Dark'), system: i18n.key('System') };
 

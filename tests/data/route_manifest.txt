@@ -260,6 +260,8 @@ admin | GET                  | /api/asset/<int:asset_id>/colour/upright | family
 home  | GET                  | /api/asset/<int:asset_id>/colour/upright | family | reads | - | api.colour_upright | colour_copies
 admin | POST                 | /api/asset/<int:asset_id>/edited-copy | family | writes | same origin | api.save_edited_copy | -
 home  | POST                 | /api/asset/<int:asset_id>/edited-copy | family | writes | same origin | api.save_edited_copy | -
+admin | GET                  | /api/asset/<int:asset_id>/edits | family | reads | - | api.asset_edits | -
+home  | GET                  | /api/asset/<int:asset_id>/edits | family | reads | - | api.asset_edits | -
 admin | GET                  | /api/asset/<int:asset_id>/enhance | family | reads | - | api.enhance_suggestion | -
 home  | GET                  | /api/asset/<int:asset_id>/enhance | family | reads | - | api.enhance_suggestion | -
 admin | DELETE               | /api/asset/<int:asset_id>/letter | family | writes | same origin | api.letter_remove | letters
@@ -290,6 +292,8 @@ admin | POST                 | /api/asset/<int:asset_id>/told/voice | family | w
 home  | POST                 | /api/asset/<int:asset_id>/told/voice | family | writes | same origin | api.easy_view_told_voice | easy_view
 admin | GET                  | /api/asset/<int:asset_id>/told/voice.wav | family | reads | - | api.easy_view_told_file | easy_view
 home  | GET                  | /api/asset/<int:asset_id>/told/voice.wav | family | reads | - | api.easy_view_told_file | easy_view
+admin | GET                  | /api/asset/<int:asset_id>/upright | family | reads | - | api.asset_upright | -
+home  | GET                  | /api/asset/<int:asset_id>/upright | family | reads | - | api.asset_upright | -
 admin | GET                  | /api/assets | guest | reads | - | api.assets | -
 home  | GET                  | /api/assets | guest | reads | - | api.assets | -
 admin | POST                 | /api/assets/bulk | family | writes | same origin | api.bulk_update | -
@@ -375,6 +379,8 @@ admin | POST                 | /api/delete | admin | writes | same origin | api.
 home  | POST                 | /api/delete | admin | writes | same origin | api.delete_items | -
 admin | GET                  | /api/devices | admin | reads | - | api_admin.devices_list | -
 admin | GET                  | /api/devices/browse | admin | reads | - | api_admin.devices_browse | -
+admin | GET                  | /api/discover | guest | reads | - | api.discover | -
+home  | GET                  | /api/discover | guest | reads | - | api.discover | -
 admin | GET                  | /api/download/<int:asset_id> | family | reads | - | api.download | -
 home  | GET                  | /api/download/<int:asset_id> | family | reads | - | api.download | -
 admin | GET                  | /api/download/zip | family | reads | - | api.download_zip | -

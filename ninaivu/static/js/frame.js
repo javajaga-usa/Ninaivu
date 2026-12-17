@@ -53,6 +53,9 @@ let wakeLock = null;
 let failures = 0;
 let seed = 0;
 let films = [];
+/** The slideshow of one album, trip, person or place (5.8), or null for the
+ *  whole library: `{ album }`, `{ occasion }`, `{ person }` or `{ place }`. */
+let within = null;
 let filmAt = -1;
 
 function remembered(name, fallback) {
@@ -180,6 +183,7 @@ function toggleFullscreen() {
 async function more() {
   if (fetching) return fetching;
   const params = new URLSearchParams({ n: '12', seed: String(seed) });
+  for (const [key, value] of Object.entries(within || {})) if (value) params.set(key, String(value));
   if (history.length) params.set('shown', history.slice(-HISTORY).join(','));
   fetching = fetch(`/api/frame/next?${params}`, {
     headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
@@ -443,10 +447,19 @@ function onVisible() {
   }
 }
 
-/** Open the frame. */
-export async function openFrame() {
+/** Open the frame: the whole library, or, as a TV slideshow, only one album,
+ *  trip, person or place (`within`), which the server narrows to what this
+ *  profile may see, as it narrows the whole library. */
+export async function openFrame({ within: only = null } = {}) {
   build();
   if (!root.hidden) return;
+  const scope = only && Object.keys(only).length ? { ...only } : null;
+  if (JSON.stringify(scope) !== JSON.stringify(within)) {
+    // What was shown of one thing says nothing about the next.
+    history = [];
+    shownItems.clear();
+  }
+  within = scope;
   root.hidden = false;
   document.body.style.overflow = 'hidden';
   if (location.hash !== '#frame') history_replace('#frame');
@@ -467,7 +480,9 @@ export async function openFrame() {
   root.focus();
   wake();
   advance();
-  findFilms();
+  // The family's films are for the frame on the wall, not one trip's slideshow.
+  if (!within) findFilms();
+  else films = [];
 }
 
 export function closeFrame() {

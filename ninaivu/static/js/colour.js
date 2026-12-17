@@ -225,3 +225,47 @@ export class ColourPanel {
     this.overlay = null;
   }
 }
+
+/**
+ * Before and after for any edited copy (5.8): the photo editor's, a
+ * straightened or coloured one, compared with the original it was made from
+ * (api/api_discover.py, `/api/asset/<id>/edits`). The original is never
+ * written to, so an accepted edit stays reversible: putting the copy in the
+ * bin undoes it. Offered only where this viewer may open the original; a
+ * colour copy is the colour panel's own while colour is switched on.
+ */
+export class EditComparison {
+  constructor(viewer) {
+    this.viewer = viewer;
+    this.button = viewer.root.querySelector('#v-compare');
+    this.asked = 0;
+    this.before = null;
+    if (this.button) this.button.onclick = () => this.act();
+  }
+
+  async show(item) {
+    this.before = null;
+    if (!this.button) return;
+    this.button.hidden = true;
+    if (item?.kind !== 'picture' || !/-edited-/.test(item.name || item.filename || '')) return;
+    if (this.viewer.colourOn && /^Colour copy of /.test(item.caption || '')) return;
+    const asked = ++this.asked;
+    let found;
+    try {
+      const response = await fetch(`/api/asset/${item.id}/edits`, { credentials: 'same-origin' });
+      if (!response.ok) return;
+      found = await response.json();
+    } catch { return; }
+    if (asked !== this.asked || this.viewer.item?.id !== item.id || !found.before) return;
+    this.before = found.before;
+    this.button.hidden = false;
+  }
+
+  act() {
+    const item = this.viewer.item;
+    if (!this.before || !item) return;
+    this.viewer.closeMoreMenu?.();
+    this.viewer.stopSlideshow?.();
+    this.viewer.colour?.compare({ before: this.before, after: item.view || item.src });
+  }
+}

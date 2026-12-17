@@ -31,7 +31,7 @@ def frame_next():
     shown = _ids_from_csv(request.args.get("shown", ""), 400)
     gate = visibility.current()
     found = frame.batch(_conn(), gate.roots, gate.limits(), count=_int_arg("n", frame.BATCH),
-                        seed=_int_arg("seed", 0), shown=shown)
+                        seed=_int_arg("seed", 0), shown=shown, within=_within())
     user = current_user()
     if user.is_guest:
         # A guest, or a visitor with open browsing on, is never told who is in
@@ -42,6 +42,34 @@ def frame_next():
             item.update(people=[], more_people=0, place="", focus=None)
     found["signed_in"] = bool(user.id)
     return jsonify(found)
+
+
+def _within() -> dict:
+    """The TV slideshow of one album, trip, person or place (5.8): the frame
+    asked for ``album``, ``occasion``, ``person`` or ``place``. Each is
+    refused as not there (404) where the gallery would not open it for this
+    viewer: an album with nothing they may see, and for a guest a person or
+    a place, which a guest is never told."""
+    within: dict = {}
+    user = current_user()
+    if album := _int_arg("album", 0):
+        from ...api.api import _visible_ids                      # noqa: PLC0415
+        found = db.get_album(_conn(), album)
+        if not found or not visibility.current().in_dates(found) \
+                or not _visible_ids(found.get("item_ids", [])):
+            abort(404)
+        within["album"] = album
+    if occasion := _int_arg("occasion", 0):
+        within["occasion"] = occasion
+    if person := _int_arg("person", 0):
+        if user.is_guest:
+            abort(404)
+        within["person"] = person
+    if place := (request.args.get("place") or "").strip()[:200]:
+        if user.is_guest:
+            abort(404)
+        within["place"] = place
+    return within
 
 
 @bp.get("/api/frame/picture/<int:asset_id>")

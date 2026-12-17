@@ -5661,5 +5661,19 @@
   "{count} of these photographs are kept in no copy. Erased, they are gone from everywhere.": "{count} of these photographs are kept in no copy. Erased, they are gone from everywhere.",
   "{count} on a drive that is not connected": "{count} on a drive that is not connected",
   "{count} photographs are kept at fewer than {policy} other places.": "{count} photographs are kept at fewer than {policy} other places.",
-  "{count} photographs are kept nowhere but the library.": "{count} photographs are kept nowhere but the library."
+  "{count} photographs are kept nowhere but the library.": "{count} photographs are kept nowhere but the library.",
+  "From years ago": "From years ago",
+  "Open the map": "Open the map",
+  "Lately in the family": "Lately in the family",
+  "Play on TV": "Play on TV",
+  "New album by {name}": "New album by {name}",
+  "New album": "New album",
+  "A story was told": "A story was told",
+  "Colour theme": "Colour theme",
+  "Colour theme: {name}": "Colour theme: {name}",
+  "Peacock": "Peacock",
+  "Lotus": "Lotus",
+  "Marigold": "Marigold",
+  "Kolam": "Kolam",
+  "Compare with the original": "Compare with the original"
 }

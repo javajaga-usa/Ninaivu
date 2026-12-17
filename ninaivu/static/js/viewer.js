@@ -8,7 +8,7 @@ import { api, thumbUrl } from './api.js';
 import { blurhashUrl } from './blurhash.js';
 import { lazyStyle } from './shell-cache.js';
 import { StoryPanel } from './stories.js';
-import { ColourPanel } from './colour.js';
+import { ColourPanel, EditComparison } from './colour.js';
 import { TalkPanel } from './talk.js';
 import { LetterPanel } from './letters.js';
 import { StackPanel } from './stacks.js';
@@ -130,6 +130,8 @@ export class Viewer extends EventTarget {
      *  `colour_photos` is on: the app sets colourOn. */
     this.colourOn = false;
     this.colour = new ColourPanel(this);
+    /** Before and after for any edited copy (colour.js). */
+    this.edits = new EditComparison(this);
     /** Talk about this photo (talk.js), while `photo_talk` is on: the app
      *  sets talk.on. */
     this.talk = new TalkPanel(this);
@@ -527,6 +529,7 @@ export class Viewer extends EventTarget {
     this.placeLiveBadge();
     this.stories?.show(item);
     this.colour?.show(item);
+    this.edits?.show(item);
     this.talk?.show(item);
     this.letters?.show(item);
     this.stack?.show(item);

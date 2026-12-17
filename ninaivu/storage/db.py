@@ -1753,6 +1753,9 @@ def init_db(db_path: Path | str) -> sqlite3.Connection:
         # change_journal setting is on (storage/journal.py).
         from .. import features                           # noqa: PLC0415
         features.create_tables(conn)
+        # Which original each edited copy came from (storage/edits.py).
+        from . import edits                                 # noqa: PLC0415
+        edits.create(conn)
         # Who sees which dates, written down once: a new library starts with
         # family and guests on or after the cutoff; one already in use keeps
         # what it had (server/date_policy.py).
