@@ -85,7 +85,7 @@ shellingham==1.5.4
 six==1.17.0
 sympy==1.14.0
 timm==1.0.32
-tokenizers==0.23.3
+tokenizers==1.0.0
 tqdm==4.70.1
 transformers==5.27.1
 typer-slim==0.24.0
