@@ -755,7 +755,7 @@ jobs:
       # In the public releases repository the tag is on that repository's own
       # main (it has none of this one's commits); the tag here, on the commit
       # it was built from, is made after it.
-      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           repository: ${{ env.PUBLISH_TO }}
           token: ${{ env.PUBLISH_TO == github.repository && github.token || secrets.RELEASES_TOKEN }}
