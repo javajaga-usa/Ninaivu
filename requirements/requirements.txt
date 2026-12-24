@@ -30,7 +30,7 @@ exifread>=3.0,<4        # a second EXIF reader for the Archive tab; Pillow cover
 comtypes>=1.4,<2; sys_platform == 'win32'
                      # read photos straight off a phone or camera over
                      # USB, which Windows only exposes through COM
-cryptography>=50.0.2     # --https without needing an openssl binary on the machine;
+cryptography>=51.0.1     # --https without needing an openssl binary on the machine;
                      # without it Ninaivu falls back to the openssl CLI
 psutil>=5.9,<8       # system metrics and process tree monitoring for desktop control
 blake3>=1.0.12,<2       # content fingerprints (the content_fingerprints setting):
