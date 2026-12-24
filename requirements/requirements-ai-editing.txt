@@ -5,4 +5,4 @@ diffusers>=0.43.0,<0.44
 transformers>=5.27.1,<6
 accelerate>=1.16.0,<2
 safetensors>=0.4,<1
-torch>=2.15.0,<3
+torch>=2.16.0,<3
