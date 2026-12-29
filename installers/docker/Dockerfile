@@ -8,7 +8,7 @@
 # that was reviewed and not whatever the tag points at that day; Dependabot
 # (.github/dependabot.yml) moves the digest with a pull request. Both stages
 # name the same one.
-FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS builder
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS builder
 
 WORKDIR /build
 
@@ -55,7 +55,7 @@ RUN pip install --upgrade -c build-tools.txt pip setuptools wheel && \
     fi
 
 # --- Stage 2: Runtime Image ---
-FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS runtime
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS runtime
 
 # The published image's version comes from the release workflow's labels; a
 # local build says what it was given, or "dev", never a number that has gone
