@@ -14,7 +14,7 @@ setuptools==84.2.1
 wheel==0.48.0
 
 # The guides, as PDFs (tools/build_guide_pdf.py)
-Markdown==3.11.4
+Markdown==3.11.5
 playwright==1.66.1
 greenlet==3.5.6
 pyee==13.0.1             # playwright 1.63 needs pyee<14
