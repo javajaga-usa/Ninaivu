@@ -16,4 +16,4 @@
 # Then switch on `ai_runtime` (Settings → Advanced).
 onnxruntime-directml>=1.24,<2; sys_platform == 'win32'
 onnxruntime>=1.24,<2; sys_platform != 'win32'
-tokenizers>=1.0.0,<2
+tokenizers>=1.0.1,<2
